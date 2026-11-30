@@ -138,6 +138,58 @@ def _match_by_site_words(cand, d):
     return hits[0] if len(hits) == 1 else None
 
 
+CODE_COLS = (7, 9, 11, 13, 15, 17)   # עמודות "סיווג" של ששת הזרמים (1-based)
+GRID_COLS = 17
+
+
+def _code_key(v):
+    """קוד סיווג להשוואה: ספרות בלבד, בלי אפסים מובילים ('070601*' = 70601)."""
+    return _digits(v).lstrip("0")
+
+
+def _rows_index(grid):
+    """שורות הגיליון לזיהוי: (row_idx, שם, היתר, ח.פ., סוג לקוח, {קודי סיווג})."""
+    out = []
+    for i, r in enumerate(grid):
+        codes = {_code_key(r[c - 1]) for c in CODE_COLS if len(r) >= c} - {""}
+        out.append((i + 2, r[1], r[2], r[4], r[0], codes))
+    return out
+
+
+def _match_identical_rows(cand, d):
+    """הכרעה בין שורות זהות בשם (לימור 30/11/2026) — או None.
+
+    רק כשכל השורות המועמדות נושאות בדיוק אותו שם: אז הן אותו לקוח שפוצל
+    לשורות, ולא אתרים שונים, ושום דבר בשם לא יכול להבדיל ביניהן.
+      1. לפי "סוג לקוח" (עמודה A): מי שהגיש את ההצהרה — המוביל, או "ישיר"
+         כשהיצרן הגיש בעצמו (י. שרמן: שורה לעידן שאיבות ושורה לפלימת).
+      2. לפי קוד הסיווג: השורה שכבר נושאת את מספר זרם הפסולת שבהצהרה
+         (זוהר דליה אגש"ח: שורה ל-070601 ושורה ל-070608).
+    תמיד בדיוק שורה אחת מתאימה; אחרת לא מכריעים."""
+    if any(len(r) < 6 for r in cand):
+        return None
+    if len({_norm(r[1]) for r in cand}) != 1:
+        return None
+    pool = cand
+    expected, _note = plan_client_type(d)
+    if expected:
+        hits = [r for r in pool if _norm(r[4]) == _norm(expected)]
+        if len(hits) == 1:
+            return hits[0][0]
+        if hits:
+            pool = hits
+    # הקוד מכריע רק בין שורות של אותו "סוג לקוח". שורות שמפוצלות לפי מוביל
+    # ואף אחת מהן אינה של המגיש (מוביל שלישי / היצרן עצמו) — לא מנחשים.
+    if len({_norm(r[4]) for r in pool}) != 1:
+        return None
+    code = _code_key(d.get("waste_stream_number"))
+    if code:
+        hits = [r for r in pool if code in r[5]]
+        if len(hits) == 1:
+            return hits[0][0]
+    return None
+
+
 def resolve_summary_row(rows, d):
     """איתור שורת האתר הנכונה בגיליון ח.פ.-היתר-תוקף — לפי הבנת לימור 10/08:
     ח.פ. אחד לכל החברה (כמו מספר רישוי); היתר רעלים מזהה אתר (אבל לא תמיד —
@@ -189,12 +241,15 @@ def resolve_summary_row(rows, d):
     # כמה אתרים: קודם היתר רעלים (אם יש בהצהרה), אחר כך שם האתר
     cand = by_hp
     p = _digits(d.get("permit_number"))
+    permit_missing = False
     if p:
         by_permit = [r for r in cand if _digits(r[2]) == p]
         if len(by_permit) == 1:
             return by_permit[0][0], None, False
         if by_permit:
             cand = by_permit
+        else:
+            permit_missing = True
     # שם האתר יושב בגיליון בתוך תא הלקוח ("גלבוע ... בע"מ, אתר ספיר"), ואילו
     # בהצהרה הוא בשדה נפרד — "כתובת העסק / מפעל". לכן משווים גם את צירוף
     # שם העסק + הכתובת, ולא רק את השם (לימור 18/08, מקרה מגן שאול/ספיר).
@@ -213,11 +268,23 @@ def resolve_summary_row(rows, d):
     site_row = _match_by_site_words(cand, d)
     if site_row is not None:
         return site_row, None, False
-    sites = "; ".join(f'שורה {r[0]} — "{r[1]}"' for r in cand)
+    # שורות זהות בשם (אותו לקוח בכמה שורות): לפי המוביל, ואז לפי קוד הסיווג
+    same_row = _match_identical_rows(cand, d)
+    if same_row is not None:
+        return same_row, None, False
+    sites = "; ".join(
+        f'שורה {r[0]} — "{str(r[1] or "").strip()}"'
+        + (f" (היתר {_digits(r[2])})" if _digits(r[2]) else " (בלי היתר)")
+        for r in cand)
+    # לימור 30/11/2026 (גדות מסופים: 530350 בהצהרה, 530530 בגיליון): אומרים
+    # במפורש שההיתר שבהצהרה לא נמצא — כך היפוך ספרות נראה מיד.
+    why = (f"מספר היתר הרעלים שבהצהרה ({p}) לא כתוב באף אחת מהשורות של החברה — "
+           "בדקי אם באחת מהן יש טעות הקלדה במספר ההיתר. " if permit_missing else "")
     return None, (
-        f'גיליון "{SUMMARY_SHEET}": לחברה יש כמה שורות (אתרים) ולא ברור לאיזו '
-        f"שייכת ההצהרה: {sites}. "
-        "מה לעשות: רשמי את תוקף ההצהרה בשורה הנכונה. "
+        f'גיליון "{SUMMARY_SHEET}": לחברה יש כמה שורות ולא ברור לאיזו '
+        f"שייכת ההצהרה. {why}השורות: {sites}. "
+        "מה לעשות: אם מספר ההיתר בגיליון שגוי, תקני אותו וההזנה תושלם לבד; "
+        "אחרת רשמי את תוקף ההצהרה בשורה הנכונה. "
         "כדי שבפעם הבאה ייקלט לבד: מלאי מספר היתר רעלים בכל שורה, "
         "או כתבי בתא הלקוח את שם האתר כפי שנרשם בכתובת שבהצהרה."), False
 
@@ -443,9 +510,9 @@ def run(api_base, masad_path, dry_run=False):
             _com(ws_sum.Cells(ws_sum.Rows.Count, 2).End, XL_UP).Row,
             _com(ws_sum.Cells(ws_sum.Rows.Count, 5).End, XL_UP).Row)
         _sum_grid = _com(ws_sum.Range,
-                         ws_sum.Cells(2, 1), ws_sum.Cells(_sum_last, 5)).Value
+                         ws_sum.Cells(2, 1), ws_sum.Cells(_sum_last, GRID_COLS)).Value
         _sum_grid = _sum_grid if isinstance(_sum_grid, tuple) else (_sum_grid,)
-        _sum_rows_ix = [(i + 2, r[1], r[2], r[4]) for i, r in enumerate(_sum_grid)]
+        _sum_rows_ix = _rows_index(_sum_grid)
         _sum_col_a = {i + 2: str(r[0]).strip() if r[0] else ""
                       for i, r in enumerate(_sum_grid)}
 
@@ -546,10 +613,10 @@ def run(api_base, masad_path, dry_run=False):
                             _com(ws_sum.Cells(ws_sum.Rows.Count, 2).End, XL_UP).Row,
                             _com(ws_sum.Cells(ws_sum.Rows.Count, 5).End, XL_UP).Row)
                         grid = _com(ws_sum.Range,
-                                    ws_sum.Cells(2, 1), ws_sum.Cells(last_sum, 5)).Value
+                                    ws_sum.Cells(2, 1), ws_sum.Cells(last_sum, GRID_COLS)).Value
                         grid = grid if isinstance(grid, tuple) else (grid,)
-                        # (row_idx, name, permit, hp) — הבסיס לזיהוי אתר
-                        rows_ix = [(i + 2, r[1], r[2], r[4]) for i, r in enumerate(grid)]
+                        # (row_idx, name, permit, hp, סוג לקוח, קודים) — הבסיס לזיהוי
+                        rows_ix = _rows_index(grid)
                         # סוף הנתונים האמיתי — מהערכים עצמם, לא מ-End(xlUp):
                         # הגיליון מעוצב כטבלת-אקסל, ו-End(xlUp) עוצר בגבול
                         # הטבלה גם כששורותיה האחרונות ריקות (19/08: הטבלה
