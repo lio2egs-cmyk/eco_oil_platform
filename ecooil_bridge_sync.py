@@ -275,8 +275,14 @@ with app.app_context():
     db.create_all()
     grand = 0
 
-    log.write("2026 (pivot):\n")
-    grand += load_workbook_months(rf"{BASE}\2026\ריכוז2026_pivot.xlsx", 2026, log)
+    # קובץ ריכוז שנתי מ-2026 ואילך: ריכוז<שנה>_pivot.xlsx בתיקיית השנה (לימור 02/12/2026,
+    # בניית ריכוז 2027). השנה הבאה נקראת כשהקובץ שלה כבר קיים; השנה הנוכחית חייבת להיות.
+    for y in range(date.today().year + 1, 2025, -1):
+        path = rf"{BASE}\{y}\ריכוז{y}_pivot.xlsx"
+        if y > date.today().year and not os.path.exists(path):
+            continue
+        log.write(f"{y} (pivot):\n")
+        grand += load_workbook_months(path, y, log)
 
     log.write("2025 Sep-Dec (pivot):\n")
     grand += load_workbook_months(rf"{BASE}\2025\ריכוז_pivot.xlsx", 2025, log)

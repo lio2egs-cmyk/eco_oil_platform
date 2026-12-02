@@ -18,7 +18,7 @@ os.environ.pop("DATABASE_URL", None)
 from src.app import create_app
 from src.app.db import db, EcoOilUnloadEvent
 
-YEARS = (2024, 2025, 2026)
+YEARS = tuple(range(2024, date.today().year + 2))   # כולל השנה הבאה (02/12/2026: נוסף 2027)
 TREES = [(r"Z:\Eco_General\מובילים", "transporter"),
          (r"Z:\Eco_General\לקוחות", "customer")]
 OUT_XLSX = r"C:\eco_oil_portal\השלמת התאמות - אישורי פריקה.xlsx"
