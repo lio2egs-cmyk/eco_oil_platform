@@ -156,10 +156,10 @@
        באדום כשיש סתירה של ממש, כדי שטעות לא תישאר שקטה גם כשסגור. -->
   <div class="card" id="discCard">
     <h3 class="collapsible collapsed" id="discHead" onclick="toggleDisc()">
-      <span class="chev" id="discChev">◂</span> סתירות בין תיוק האישור לעמודת החיוב
+      <span class="chev" id="discChev">◂</span> התאמה בין השם שעל האישור לשם התיקייה
       <span class="pill" id="discCount">…</span></h3>
     <div id="discBody" class="hidden">
-      <p class="muted" style="margin-bottom:8px">הכלל: האישור מוצג בפורטל לפי התיקייה שבה תייקת אותו. כשאין קובץ, או כשהתיקייה לא מזוהה כחברה רשומה — לפי עמודת החיוב.</p>
+      <p class="muted" style="margin-bottom:8px">כאן מופיעים אישורים שהשם שרשום עליהם בריכוז (עמודת החיוב) שונה משם התיקייה שבה הם מתויקים. את קובעת אם זו אותה חברה. ליד כל כפתור כתוב מה יקרה כשתלחצי עליו.</p>
       <div id="discList" class="muted">טוען…</div>
     </div>
   </div>
@@ -271,92 +271,122 @@ function toggleDisc(){
   body.classList.toggle('hidden',!open);
   document.getElementById('discChev').textContent=open?'▾':'◂';
 }
-function discKind(k){
-  if(k==='conflict') return '<span class="warn">⚠ הקובץ מתויק אצל חברה אחרת מהחיוב</span>';
-  if(k==='pulled_by_folder') return '<span class="warn">הקובץ מתויק אצל חברה רשומה, החיוב על גורם לא רשום</span>';
-  return '<span class="muted">התיקייה לא מזוהה — ההגנה לפי תיוק לא פעילה לשורות אלה</span>';
-}
 async function loadDiscrepancies(){
   var box=document.getElementById('discList'), cnt=document.getElementById('discCount');
   var r=await api('/eco-oil/admin/filing-discrepancies');
-  if(!r||!r.ok){ box.textContent='שגיאה בטעינת הסתירות'; cnt.textContent=''; return; }
+  if(!r||!r.ok){ box.textContent='שגיאה בטעינה'; cnt.textContent=''; return; }
   var d=await r.json();
   var gs=d.groups||[];
   var conflicts=(d.row_counts&&d.row_counts.conflict)||0;
   var pulled=(d.row_counts&&d.row_counts.pulled_by_folder)||0;
   var unrec=(d.row_counts&&d.row_counts.unrecognized_folder)||0;
-  cnt.textContent=(conflicts||pulled||unrec)?
-    ((conflicts?conflicts+' שורות בסתירה של ממש':'')+
-     (pulled?(conflicts?' · ':'')+pulled+' נמשכות לפי תיוק':'')+
-     (unrec?((conflicts||pulled)?' · ':'')+unrec+' בתיקייה לא מזוהה':'')):'אין סתירות';
-  /* סתירה של ממש = טעות שמציגה אישור ללקוח הלא נכון. אדום בכותרת כדי
-     שתיראה גם כשהבלוק סגור (17/08). */
+  var waiting=conflicts+pulled+unrec;
+  cnt.textContent=waiting?(waiting===1?'אישור אחד מחכה לתשובה שלך':waiting+' אישורים מחכים לתשובה שלך'):'הכול מותאם';
+  /* אדום = יש אישורים שהשם עליהם והתיקייה שלהם הם של שתי חברות שונות —
+     טעות כזו מציגה אישור ללקוח הלא נכון, ולכן נראית גם כשהבלוק סגור (17/08). */
   cnt.classList.toggle('pill-alert', conflicts>0);
-  if(!gs.length){ box.innerHTML='<span class="ok">אין סתירות — התיוק ועמודת החיוב מסכימים בכל השורות המשויכות לחברות רשומות.</span>'; return; }
+  if(!gs.length){ box.innerHTML='<span class="ok">הכול מותאם — בכל האישורים השם שבריכוז ושם התיקייה הם של אותה חברה.</span>'; return; }
   DISC_GROUPS=gs;
   var open=gs.filter(function(g){ return !g.ruling; });
   var ruled=gs.filter(function(g){ return g.ruling; });
   var h='';
   if(open.length){
-    h+='<table><tr><th>מה קורה</th><th>עמודת החיוב אומרת</th><th>הקובץ מתויק בתיקייה</th>'+
-       '<th>מי רואה בפורטל</th><th>שורות</th><th>הכי עדכני</th><th>דוגמה</th><th>התשובה שלך</th></tr>';
-    open.forEach(function(g,i){
-      var sees=g.kind==='unrecognized_folder'?esc(g.billed_client)+' (לפי חיוב)':esc(g.folder_client)+' (לפי תיוק)';
-      var ex=g.sample?esc((g.sample.date||'')+' · '+(g.sample.customer||'')+(g.sample.code?' · '+g.sample.code:'')):'';
-      h+='<tr><td>'+discKind(g.kind)+'</td><td>'+esc(g.billed_to||'—')+'</td>'+
-         '<td>'+esc(g.filed_owner)+'</td><td>'+sees+'</td>'+
-         '<td>'+g.count+'</td><td>'+esc(g.latest_date||'')+'</td><td class="muted">'+ex+'</td>'+
-         '<td>'+discAnswerCell(g,gs.indexOf(g))+'</td></tr>';
-    });
-    h+='</table>';
+    open.forEach(function(g){ h+=discBlock(g,gs.indexOf(g)); });
   } else {
-    h+='<span class="ok">כל הסתירות נענו ✓ — התשובות שלך למטה, ואפשר לבטל כל אחת.</span>';
+    h+='<span class="ok">ענית על הכול ✓ — התשובות שלך למטה, ואפשר לבטל כל אחת.</span>';
   }
   if(ruled.length){
-    h+='<p class="muted" style="margin:10px 0 4px">✔ סתירות שכבר ענית עליהן ('+ruled.length+'):</p><table>'+
-       '<tr><th>עמודת החיוב</th><th>התיקייה</th><th>התשובה</th><th></th></tr>';
-    ruled.forEach(function(g){
-      var ru=g.ruling||{};
-      var ans=ru.decision==='billed'?'שייכים לגורם שבעמודת החיוב — '+esc(g.billed_client||g.billed_to)
-             :ru.decision==='client'?'שייכים ל'+esc(ru.client_name||'חברה שנבחרה')
-             :'שייכים לחברת התיקייה — '+esc(g.folder_client||'');
-      h+='<tr><td>'+esc(g.billed_to||'—')+'</td><td>'+esc(g.filed_owner)+'</td>'+
-         '<td>'+ans+'</td>'+
-         '<td><button class="btn btn-soft" onclick="discUndo('+gs.indexOf(g)+')">↩ ביטול התשובה</button></td></tr>';
+    /* מה כל תשובה ישנה עשתה בפועל (לימור 03/12): היא ענתה על 55 שורות בלי
+       שהמסך אמר מה יקרה. תשובות שהעבירו אישורים בין לקוחות מסומנות ועולות
+       לראש; "לא שינה דבר" נשאר למטה. */
+    var rs=ruled.map(function(g){ return {g:g,e:discEffect(g)}; });
+    rs.sort(function(x,y){ return y.e.rank-x.e.rank; });
+    var moved=rs.filter(function(x){ return x.e.rank===2; }).length;
+    h+='<p class="muted" style="margin:14px 0 4px">✔ מה שכבר קבעת ('+ruled.length+')'+
+       (moved?' — <span class="warn">'+moved+' תשובות העבירו אישורים בין לקוחות, הן ראשונות ברשימה</span>':' — אף תשובה לא העבירה אישורים בין לקוחות')+
+       ':</p><table>'+
+       '<tr><th>השם בריכוז</th><th>שם התיקייה</th><th>אישורים</th><th>מה התשובה שלך עשתה</th><th></th></tr>';
+    rs.forEach(function(x){
+      var g=x.g, i=gs.indexOf(g);
+      h+='<tr><td>'+esc(g.billed_to||'—')+'</td><td>'+esc(g.filed_owner)+'</td><td>'+g.count+'</td>'+
+         '<td>'+(x.e.rank===2?'<span class="warn">⚠ '+x.e.text+'</span>':x.e.text)+'</td>'+
+         '<td style="white-space:nowrap">'+
+         (x.e.teach?'<button class="btn" style="padding:4px 10px;font-size:12.5px" title="המערכת תזכור שהתיקייה הזו היא של החברה שבריכוז" onclick="discAnswer('+i+',\'same\')">כן, זו אותה חברה</button> ':'')+
+         '<button class="btn btn-soft" onclick="discUndo('+i+')">↩ ביטול</button></td></tr>';
     });
     h+='</table>';
   }
   box.innerHTML=h;
 }
 
-/* תשובה ישירה לסתירה (לימור 03/09, עוצב מחדש באותו ערב אחרי המשוב שלה):
-   שאלה אחת — "למי שייכים האישורים?" — ושלוש דרכי מענה בכל סוג סתירה:
-   חברת התיקייה / הגורם שבעמודת החיוב / חברה אחרת דרך חיפוש מסתנן, עם
-   כפתור הקמת-כרטיס כשהשם לא קיים. כל בחירה = הכרעה סופית, ניתנת לביטול. */
+/* ניסוח אנושי (לימור 03/12/2026): הטבלה עם "עמודת החיוב אומרת / מי רואה
+   בפורטל / התשובה שלך" וכפתור "אשרי" סתמי לא אמרה לה מה יקרה בלחיצה.
+   עכשיו כל מקרה הוא משפט אחד + שאלה אחת, כל כפתור אומר בעצמו את התשובה,
+   ולידו כתוב במילים מה המערכת תעשה. במקרה הנפוץ (שם תיקייה שהמערכת לא
+   מכירה) "כן, זו אותה חברה" מלמד את המערכת את שם התיקייה — בדיוק מה
+   שלימור מתכוונת כשהיא מאשרת, ולא רק משתיק את השורה. */
 var DISC_GROUPS=[], DISC_PICK={};
-function discAnswerCell(g,i){
-  var h='<select id="discSel-'+i+'" onchange="discOtherToggle('+i+')" '+
-    'style="padding:5px 8px;border:1px solid var(--line);border-radius:7px;font-size:12.5px;max-width:240px">';
-  if(g.folder_client)
-    h+='<option value="folder">שייכים לחברת התיקייה: '+esc(g.folder_client)+'</option>';
-  if(g.billed_client)
-    h+='<option value="billed">שייכים לחברת החיוב: '+esc(g.billed_client)+'</option>';
-  else if((g.billed_to||'').trim())
-    h+='<option value="billed">שייכים ל"'+esc(g.billed_to)+'" (עדיין בלי כרטיס — יופיעו אצלו כשיוקם)</option>';
-  h+='<option value="other">שייכים לחברה אחרת — בחרי בחיפוש ⌄</option></select> '+
-    '<button class="btn" style="padding:5px 10px;font-size:12.5px" onclick="discAnswer('+i+')">אשרי</button>'+
-    '<div id="discOther-'+i+'" class="hidden" style="margin-top:6px">'+
+/* rank: 2 = העביר אישורים בין לקוחות; 1 = לא שינה, אבל שווה ללמד את המערכת
+   את התיקייה; 0 = לא שינה דבר. */
+function discEffect(g){
+  var ru=g.ruling||{}, fc=esc(g.folder_client||''), bc=esc(g.billed_client||''), bt=esc(g.billed_to||'');
+  if(ru.decision==='client'){
+    var cn=esc(ru.client_name||'החברה שבחרת');
+    return {rank:2,text:'האישורים מוצגים רק בפורטל של '+cn+(fc&&fc!==cn?' (ירדו מהפורטל של '+fc+')':'')+'.'};
+  }
+  if(ru.decision==='billed'){
+    if(g.kind==='conflict') return {rank:2,text:'האישורים עברו מהפורטל של '+fc+' לפורטל של '+bc+'.'};
+    if(g.kind==='pulled_by_folder') return {rank:2,text:'האישורים ירדו מהפורטל של '+fc+'. כרגע אף לקוח לא רואה אותם, עד שתוקם חברה בשם "'+bt+'".'};
+    return {rank:1,teach:!!g.billed_client_id,text:'לא שינה דבר בפורטל: האישורים אצל '+bc+', כמו קודם. המערכת עדיין לא מכירה את התיקייה.'};
+  }
+  return {rank:0,text:'לא שינה דבר בפורטל: האישורים אצל '+fc+', כמו קודם.'};
+}
+function discOpt(label,effect,onclick,primary){
+  return '<div style="display:flex;gap:10px;align-items:baseline;margin-top:7px;flex-wrap:wrap">'+
+    '<button class="btn'+(primary?'':' btn-soft')+'" style="padding:5px 12px;font-size:13px" onclick="'+onclick+'">'+label+'</button>'+
+    '<span class="muted" style="font-size:12.5px">'+effect+'</span></div>';
+}
+function discBlock(g,i){
+  var n=g.count, one=(n===1);
+  var certs='<b>'+(one?'אישור אחד':n+' אישורים')+'</b>';
+  var filed=one?'מתויק':'מתויקים', belong=one?'שייך':'שייכים';
+  var them=one?'אותו':'אותם', they=one?'הוא':'הם';
+  var B='<b>'+esc(g.billed_to||'')+'</b>', F='<b>'+esc(g.filed_owner)+'</b>';
+  var bc=esc(g.billed_client||''), fc=esc(g.folder_client||'');
+  var q='', opts='';
+  if(g.kind==='unrecognized_folder'){
+    q=certs+' על שם '+B+' '+filed+' בתיקייה '+F+'. האם זו אותה חברה?';
+    opts+=discOpt('כן, זו אותה חברה',
+      'המערכת תזכור שהתיקייה "'+esc(g.filed_owner)+'" היא של '+bc+'. האישורים ממשיכים להופיע אצלה בפורטל כמו היום, והשורה יורדת מהרשימה.',
+      'discAnswer('+i+',\'same\')',true);
+    opts+=discOpt('לא, התיקייה של חברה אחרת','תבחרי של מי התיקייה, והאישורים יעברו לפורטל שלה.','discOtherToggle('+i+')',false);
+  } else if(g.kind==='conflict'){
+    q=certs+' על שם '+B+' '+filed+' בתיקייה '+F+', שהיא של חברה אחרת: <b>'+fc+'</b>. היום רואה '+them+' בפורטל '+fc+'. למי '+they+' באמת '+belong+'?';
+    opts+=discOpt('ל'+fc+' (התיקייה נכונה)','נשארים בפורטל של '+fc+', כמו היום. השורה יורדת מהרשימה.','discAnswer('+i+',\'folder\')',true);
+    opts+=discOpt('ל'+bc+' (השם בריכוז נכון)','עוברים לפורטל של '+bc+' ויורדים מהפורטל של '+fc+'.','discAnswer('+i+',\'billed\')',false);
+    opts+=discOpt('לחברה אחרת','תבחרי חברה, והאישורים יופיעו רק אצלה.','discOtherToggle('+i+')',false);
+  } else {
+    q=certs+' '+filed+' בתיקייה של <b>'+fc+'</b>, אבל בריכוז רשום השם '+B+', שאין לו חברה בפורטל. היום רואה '+them+' בפורטל '+fc+'. האם '+they+' של '+fc+'?';
+    opts+=discOpt('כן, הם של '+fc,'נשארים בפורטל של '+fc+', כמו היום. השורה יורדת מהרשימה.','discAnswer('+i+',\'folder\')',true);
+    opts+=discOpt('לא, הם של "'+esc(g.billed_to||'')+'"','יורדים מהפורטל של '+fc+'. יופיעו אצל "'+esc(g.billed_to||'')+'" כשתוקם לו חברה בפורטל.','discAnswer('+i+',\'billed\')',false);
+    opts+=discOpt('לא, הם של חברה אחרת','תבחרי חברה, והאישורים יופיעו רק אצלה.','discOtherToggle('+i+')',false);
+  }
+  var ex=g.sample?('האישור האחרון: '+esc(g.sample.date||'')+(g.sample.customer?' · '+esc(g.sample.customer):'')+(g.sample.code?' · '+esc(g.sample.code):'')):'';
+  return '<div style="border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px;background:#fff">'+
+    '<div style="font-size:14px;color:var(--ink,#1c2b33)">'+q+'</div>'+
+    (ex?'<div class="muted" style="font-size:12px;margin-top:3px">'+ex+'</div>':'')+
+    opts+
+    '<div id="discOther-'+i+'" class="hidden" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)">'+
       '<input id="discQ-'+i+'" placeholder="הקלידי חלק משם החברה…" oninput="discSearch('+i+')" '+
-        'style="padding:5px 8px;border:1px solid var(--line);border-radius:7px;font-size:12.5px;width:220px">'+
+        'style="padding:5px 8px;border:1px solid var(--line);border-radius:7px;font-size:12.5px;width:240px">'+
       '<div id="discRes-'+i+'" style="margin-top:4px"></div>'+
-      '<button class="btn btn-soft" style="padding:4px 9px;font-size:12px;margin-top:4px" '+
-        'onclick="discNewCard('+i+')">+ החברה לא קיימת? הקמת כרטיס מהסתירה</button>'+
-    '</div>';
-  return h;
+      '<button class="btn" style="padding:5px 12px;font-size:13px;margin-top:6px" onclick="discAnswer('+i+',\'other\')">האישורים שייכים לחברה שבחרתי</button> '+
+      '<button class="btn btn-soft" style="padding:4px 9px;font-size:12px;margin-top:6px" '+
+        'onclick="discNewCard('+i+')">+ החברה לא קיימת? הקמת כרטיס</button>'+
+    '</div></div>';
 }
 function discOtherToggle(i){
-  document.getElementById('discOther-'+i).classList.toggle('hidden',
-    document.getElementById('discSel-'+i).value!=='other');
+  document.getElementById('discOther-'+i).classList.toggle('hidden');
 }
 /* חיפוש מסתנן תוך כדי הקלדה — בשמות ובצורות הכתיב (המשוב על צ.כץ/הגליל) */
 function discSearch(i){
@@ -390,23 +420,26 @@ function discNewCard(i){
   document.getElementById('newName').value=q||(g.billed_client?'':g.billed_to)||seg;
   if(g.kind==='unrecognized_folder') document.getElementById('newAliases').value=seg;
   c.scrollIntoView({behavior:'smooth',block:'start'});
-  toast('טופס ההקמה נפתח ממולא — צרי את החברה, ואז חזרי לסתירה וענִי');
+  toast('טופס ההקמה נפתח ממולא — צרי את החברה, ואז חזרי לכאן ובחרי אותה');
 }
-async function discAnswer(i){
+async function discAnswer(i,v){
   var g=DISC_GROUPS[i];
-  var v=document.getElementById('discSel-'+i).value;
   var body={billed_to:g.billed_to,filed_owner:g.filed_owner};
-  if(v==='other'){
-    if(!DISC_PICK[i]){ toast('בחרי חברה בחיפוש (או הקימי כרטיס) לפני האישור'); return; }
-    /* תיקייה לא מזוהה: הבחירה גם מלמדת את המערכת את הכתיב (מוסיפה אותו
-       לכרטיס); בשאר הסוגים — הכרעת בעלות ישירה על הצמד. */
+  var done='נשמר ✓';
+  if(v==='same'){
+    /* "כן, זו אותה חברה": שם התיקייה נוסף לכרטיס של החברה שבריכוז */
+    body.decision='link_folder'; body.client_id=g.billed_client_id;
+  } else if(v==='other'){
+    if(!DISC_PICK[i]){ toast('בחרי קודם חברה מהרשימה (או הקימי כרטיס)'); return; }
+    /* תיקייה שהמערכת לא מכירה: הבחירה גם מלמדת את המערכת את שם התיקייה;
+       בשאר המקרים — קביעה ישירה למי האישורים שייכים. */
     body.decision=(g.kind==='unrecognized_folder')?'link_folder':'client';
     body.client_id=DISC_PICK[i];
   } else body.decision=v;
   var r=await api('/eco-oil/admin/filing-discrepancies/rule',{method:'POST',body:JSON.stringify(body)});
-  if(!r||!r.ok){ var e={}; try{ e=await r.json(); }catch(_){ } toast(e.error||'שמירת התשובה נכשלה'); return; }
+  if(!r||!r.ok){ var e={}; try{ e=await r.json(); }catch(_){ } toast(e.error||'השמירה נכשלה — לא נשמר דבר'); return; }
   var d=await r.json();
-  toast(d.alias?('נרשם ✓ — שם התיקייה "'+d.alias+'" נוסף ככתיב בכרטיס'):'התשובה נשמרה ✓ — המערכת תפעל לפיה');
+  toast(d.alias?('נשמר ✓ — התיקייה "'+d.alias+'" מזוהה מעכשיו עם החברה'):'נשמר ✓ — האישורים יוצגו לפי מה שקבעת');
   await loadDiscrepancies();
 }
 async function discUndo(i){
@@ -414,7 +447,7 @@ async function discUndo(i){
   var r=await api('/eco-oil/admin/filing-discrepancies/rule',{method:'DELETE',
     body:JSON.stringify({billed_to:g.billed_to,filed_owner:g.filed_owner})});
   if(!r||!r.ok){ toast('הביטול נכשל'); return; }
-  toast('התשובה בוטלה — הסתירה חזרה לרשימה');
+  toast('בוטל — השאלה חזרה לרשימה');
   await loadDiscrepancies();
 }
 

@@ -476,6 +476,7 @@ def filing_discrepancies():
                 "kind": kind, "billed_to": b, "filed_owner": fo,
                 "folder_client": client_names.get(f_cid),
                 "billed_client": client_names.get(b_cid),
+                "folder_client_id": f_cid, "billed_client_id": b_cid,
                 "count": 0, "latest_date": None, "sample": None,
             }
         g["count"] += 1
@@ -565,6 +566,11 @@ def rule_filing_discrepancy():
         billed_cid = name_map.get(_norm_name(_billed_core(billed))) if billed else None
         if billed_cid != client.id:
             _save_ruling("folder")
+        else:
+            # אותה חברה (לימור 03/12): התיקייה מזוהה מעכשיו, אז תשובה ישנה על
+            # הצמד ("לפי החיוב") מיותרת — מוחקים אותה כדי שלא תישאר רשומה יתומה.
+            EcoOilFilingRuling.query.filter_by(
+                billed_to=billed, filed_owner=folder).delete()
         db.session.commit()
         return jsonify({"ok": True, "client_id": client.id, "alias": seg})
 
