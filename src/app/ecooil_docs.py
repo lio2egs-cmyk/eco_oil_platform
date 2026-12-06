@@ -478,9 +478,17 @@ def filing_discrepancies():
                 "billed_client": client_names.get(b_cid),
                 "folder_client_id": f_cid, "billed_client_id": b_cid,
                 "count": 0, "latest_date": None, "sample": None,
+                "dates": [], "oldest_date": None,
             }
         g["count"] += 1
         d = r.event_date.strftime("%d/%m/%Y") if r.event_date else ""
+        # לימור 06/12: כל שורה במסך חייבת לומר לאילו פריקות היא מתייחסת
+        # (תאריך + שם הקובץ כפי שהוא בתיקייה שלה), כדי שתוכל לבדוק בעצמה.
+        g["oldest_date"] = d              # rows arrive newest-first
+        if len(g["dates"]) < 12:
+            fp = (r.pdf_path or r.manifest_path or "").replace("\\", "/")
+            g["dates"].append({"date": d, "code": r.code,
+                               "file": fp.rsplit("/", 1)[-1] if fp else None})
         if g["latest_date"] is None:      # rows arrive newest-first
             g["latest_date"] = d
             g["sample"] = {"date": d, "code": r.code, "customer": r.customer,

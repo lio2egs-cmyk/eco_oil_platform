@@ -159,7 +159,7 @@
       <span class="chev" id="discChev">◂</span> למי להציג אישורים שהתיקייה שלהם לא תואמת לשם בריכוז
       <span class="pill" id="discCount">…</span></h3>
     <div id="discBody" class="hidden">
-      <p class="muted" style="margin-bottom:8px">כאן מופיעים אישורים ששם התיקייה שלהם אצלך במחשב שונה מהשם שרשום עליהם בריכוז (עמודת החיוב). את קובעת למי להציג אותם בפורטל. ליד כל כפתור כתוב מה יקרה כשתלחצי עליו. הפורטל לא מזיז ולא מתייק קבצים במחשב שלך.</p>
+      <p class="muted" style="margin-bottom:8px">כאן מופיעים אישורים ששם התיקייה שלהם אצלך במחשב שונה מהשם שרשום עליהם בריכוז (עמודת החיוב). את קובעת למי להציג אותם בפורטל. בכל שורה מופיעים תאריכי הפריקות ושמות הקבצים, וליד כל כפתור כתוב מה יקרה כשתלחצי עליו.</p>
       <div id="discList" class="muted">טוען…</div>
     </div>
   </div>
@@ -296,25 +296,30 @@ async function loadDiscrepancies(){
     h+='<span class="ok">ענית על הכול ✓ — התשובות שלך למטה, ואפשר לבטל כל אחת.</span>';
   }
   if(ruled.length){
-    /* מה כל תשובה ישנה עשתה בפועל (לימור 03/12): היא ענתה על 55 שורות בלי
-       שהמסך אמר מה יקרה. תשובות שהעבירו אישורים בין לקוחות מסומנות ועולות
-       לראש; "לא שינה דבר" נשאר למטה. */
+    /* התשובות שכבר ניתנו (לימור 06/12): עובדות בלבד, בלי משפטים. למעלה —
+       תשובות ששינו למי האישורים מוצגים, עם "לפני התשובה הוצג ל"; מתחת,
+       מקופל — שאר התשובות. כל שורה נושאת את תאריכי הפריקות ושמות הקבצים. */
     var rs=ruled.map(function(g){ return {g:g,e:discEffect(g)}; });
-    rs.sort(function(x,y){ return y.e.rank-x.e.rank; });
-    var moved=rs.filter(function(x){ return x.e.rank===2; }).length;
-    h+='<p class="muted" style="margin:14px 0 4px">✔ מה שכבר קבעת ('+ruled.length+')'+
-       (moved?' — <span class="warn">'+moved+' תשובות שינו למי האישורים מוצגים, הן ראשונות ברשימה</span>':' — אף תשובה לא שינתה למי האישורים מוצגים')+
-       ':</p><table>'+
-       '<tr><th>השם בריכוז</th><th>התיקייה אצלך במחשב</th><th>אישורים</th><th>מה התשובה שלך עשתה</th><th></th></tr>';
-    rs.forEach(function(x){
-      var g=x.g, i=gs.indexOf(g);
-      h+='<tr><td>'+esc(g.billed_to||'—')+'</td><td>'+esc(g.filed_owner)+'</td><td>'+g.count+'</td>'+
-         '<td>'+(x.e.rank===2?'<span class="warn">⚠ '+x.e.text+'</span>':x.e.text)+'</td>'+
-         '<td style="white-space:nowrap">'+
-         (x.e.teach?'<button class="btn" style="padding:4px 10px;font-size:12.5px" title="כל אישור שנמצא בתיקייה הזו יוצג ללקוח הזה, והפורטל לא ישאל שוב. שום קובץ לא זז." onclick="discAnswer('+i+',\'same\')">להחיל על כל התיקייה</button> ':'')+
-         '<button class="btn btn-soft" onclick="discUndo('+i+')">↩ ביטול</button></td></tr>';
-    });
-    h+='</table>';
+    var moved=rs.filter(function(x){ return x.e.rank===2; });
+    var rest=rs.filter(function(x){ return x.e.rank!==2; });
+    var rows=function(list,withBefore){
+      var t='<table><tr><th>תיקייה אצלך במחשב</th><th>השם בריכוז</th><th>אישורים ותאריכים</th>'+
+        '<th>מוצג בפורטל ל</th>'+(withBefore?'<th>לפני התשובה שלך הוצג ל</th>':'')+'<th></th></tr>';
+      list.forEach(function(x){
+        var g=x.g;
+        t+='<tr><td>'+esc(g.filed_owner)+'</td><td>'+esc(g.billed_to||'—')+'</td><td>'+discDatesCell(g)+'</td>'+
+           '<td><b>'+x.e.now+'</b></td>'+(withBefore?'<td>'+x.e.before+'</td>':'')+
+           '<td><button class="btn btn-soft" onclick="discUndo('+gs.indexOf(g)+')">↩ ביטול</button></td></tr>';
+      });
+      return t+'</table>';
+    };
+    if(moved.length){
+      h+='<p style="margin:16px 0 4px"><span class="warn">⚠ תשובות ששינו למי האישורים מוצגים ('+moved.length+')</span></p>'+rows(moved,true);
+    }
+    if(rest.length){
+      h+='<details style="margin-top:14px"><summary style="cursor:pointer" class="muted">✔ שאר התשובות שלך ('+rest.length+') — לחצי לפתיחה</summary>'+
+         '<div style="margin-top:6px">'+rows(rest,false)+'</div></details>';
+    }
   }
   box.innerHTML=h;
 }
@@ -326,22 +331,39 @@ async function loadDiscrepancies(){
      "תיקייה"  = תמיד התיקייה של לימור בכונן (לפורטל אין תיקיות והוא לא מזיז קבצים);
      "לקוח"    = מי שרואה בפורטל;  השאלה = "למי להציג את האישורים שבתיקייה הזו".
    כל מקרה: שלוש שורות קבועות (אצלך במחשב / בריכוז / בפורטל) + שאלה אחת,
-   וכל כפתור אומר בעצמו את התשובה ולידו מה יקרה. */
+   וכל כפתור אומר בעצמו את התשובה ולידו מה יקרה.
+   06/12 (המשך): בכל שורה תאריכי הפריקות ושמות הקבצים; וכותבים רק מה כן
+   קורה — אף פעם לא "לא שינה / לא זז / לא הושפע". */
 var DISC_GROUPS=[], DISC_PICK={};
-/* rank: 2 = שינה למי האישורים מוצגים; 1 = לא שינה, ואפשר להרחיב לכל
-   התיקייה; 0 = לא שינה דבר. */
+/* rank 2 = התשובה שינתה למי האישורים מוצגים (now במקום before). */
 function discEffect(g){
   var ru=g.ruling||{}, fc=esc(g.folder_client||''), bc=esc(g.billed_client||''), bt=esc(g.billed_to||'');
   if(ru.decision==='client'){
-    var cn=esc(ru.client_name||'הלקוח שבחרת');
-    return {rank:2,text:'האישורים מוצגים רק ל'+cn+(fc&&fc!==cn?' (הפסיקו להיות מוצגים ל'+fc+')':'')+'.'};
+    return {rank:2,now:esc(ru.client_name||'הלקוח שבחרת'),before:(g.kind==='unrecognized_folder'?bc:fc)};
   }
   if(ru.decision==='billed'){
-    if(g.kind==='conflict') return {rank:2,text:'האישורים מוצגים ל'+bc+' והפסיקו להיות מוצגים ל'+fc+'.'};
-    if(g.kind==='pulled_by_folder') return {rank:2,text:'האישורים הפסיקו להיות מוצגים ל'+fc+'. כרגע הם לא מוצגים לאף לקוח, עד שיוקם בפורטל לקוח בשם "'+bt+'".'};
-    return {rank:1,teach:!!g.billed_client_id,text:'לא שינתה דבר: האישורים מוצגים ל'+bc+', כמו קודם. התשובה חלה רק על אישורים עם השם הזה בריכוז, לא על כל התיקייה.'};
+    if(g.kind==='conflict') return {rank:2,now:bc,before:fc};
+    if(g.kind==='pulled_by_folder') return {rank:2,now:'ממתין להקמת לקוח בשם "'+bt+'"',before:fc};
+    return {rank:0,now:bc};
   }
-  return {rank:0,text:'לא שינתה דבר: האישורים מוצגים ל'+fc+', כמו קודם.'};
+  return {rank:0,now:fc};
+}
+/* תאריכי הפריקות ושמות הקבצים של השורה (לימור 06/12) — כדי שתדע בדיוק
+   על אילו אישורים שואלים ותוכל למצוא אותם בתיקייה שלה. */
+function discDateItem(x){
+  return esc(x.date||'')+(x.file?' · '+esc(x.file):(x.code?' · '+esc(x.code):''));
+}
+function discDatesList(g,max){
+  var ds=g.dates||[]; if(!ds.length) return '';
+  var h=ds.slice(0,max).map(function(x){ return '<div>• '+discDateItem(x)+'</div>'; }).join('');
+  if(g.count>max) h+='<div>ועוד '+(g.count-max)+', הישן ביותר מ-'+esc(g.oldest_date||'')+'</div>';
+  return h;
+}
+function discDatesCell(g){
+  var ds=g.dates||[];
+  if(g.count<=3) return '<div style="font-size:12.5px">'+discDatesList(g,3)+'</div>';
+  return g.count+' אישורים, מ-'+esc(g.oldest_date||'')+' עד '+esc(g.latest_date||'')+
+    (ds.length?'<div class="muted" style="font-size:12px">האחרון: '+discDateItem(ds[0])+'</div>':'');
 }
 function discOpt(label,effect,onclick,primary){
   return '<div style="display:flex;gap:10px;align-items:baseline;margin-top:7px;flex-wrap:wrap">'+
@@ -355,39 +377,37 @@ function discBlock(g,i){
   var n=g.count, one=(n===1);
   var certs='<b>'+(one?'אישור אחד':n+' אישורים')+'</b>';
   var found=one?'נמצא':'נמצאים', they=one?'הוא':'הם', listed=one?'רשום':'רשומים';
-  var shown=one?'מוצג':'מוצגים', them=one?'אותו':'אותם';
-  var certsHere=one?'האישור שנמצא':'האישורים שנמצאים';
+  var shown=one?'מוצג':'מוצגים', them=one?'אותו':'אותם', will=one?'יוצג':'יוצגו';
   var B='<b>'+esc(g.billed_to||'')+'</b>', F='<b>'+esc(g.filed_owner)+'</b>';
   var bc=esc(g.billed_client||''), fc=esc(g.folder_client||'');
-  var NOMOVE=' שום קובץ לא זז.';
-  var lines=discLine('אצלך במחשב:',certs+' '+found+' בתיקייה '+F+'.');
+  var REMEMBER='הפורטל יזכור את התשובה.';
+  var lines=discLine('אצלך במחשב:',certs+' '+found+' בתיקייה '+F+':')+
+    '<div style="margin:2px 98px 4px 0;font-size:13px">'+discDatesList(g,5)+'</div>';
   var q='', opts='';
   if(g.kind==='unrecognized_folder'){
     lines+=discLine('בריכוז:',they+' '+listed+' על שם '+B+'.');
     lines+=discLine('בפורטל:',they+' '+shown+' היום ל<b>'+bc+'</b>.');
-    q='להמשיך להציג ל'+bc+' את '+certsHere+' בתיקייה הזו?';
-    opts+=discOpt('כן, להציג ל'+bc,'הפורטל יזכור את זה ולא ישאל שוב.'+NOMOVE,'discAnswer('+i+',\'same\')',true);
+    q='להמשיך להציג '+them+' ל'+bc+'?';
+    opts+=discOpt('כן, להציג ל'+bc,REMEMBER,'discAnswer('+i+',\'same\')',true);
     opts+=discOpt('לא, להציג ללקוח אחר','תבחרי למי.','discOtherToggle('+i+')',false);
   } else if(g.kind==='conflict'){
     lines+=discLine('בריכוז:',they+' '+listed+' על שם '+B+'.');
     lines+=discLine('בפורטל:',they+' '+shown+' היום ל<b>'+fc+'</b>, כי התיקייה הזו רשומה בפורטל על שמו.');
     q='למי להציג '+them+'?';
-    opts+=discOpt('להציג ל'+fc,'נשאר כמו היום. הפורטל לא ישאל שוב.'+NOMOVE,'discAnswer('+i+',\'folder\')',true);
-    opts+=discOpt('להציג ל'+bc,'יוצגו ל'+bc+' ויפסיקו להיות מוצגים ל'+fc+'.'+NOMOVE,'discAnswer('+i+',\'billed\')',false);
-    opts+=discOpt('להציג ללקוח אחר','תבחרי למי. יוצגו רק לו.','discOtherToggle('+i+')',false);
+    opts+=discOpt('להציג ל'+fc,REMEMBER,'discAnswer('+i+',\'folder\')',true);
+    opts+=discOpt('להציג ל'+bc,will+' ל'+bc+' במקום ל'+fc+'.','discAnswer('+i+',\'billed\')',false);
+    opts+=discOpt('להציג ללקוח אחר','תבחרי למי.','discOtherToggle('+i+')',false);
   } else {
-    lines+=discLine('בריכוז:',they+' '+listed+' על שם '+B+', שם שאין לו לקוח בפורטל.');
+    lines+=discLine('בריכוז:',they+' '+listed+' על שם '+B+'. בפורטל עוד אין לקוח בשם הזה.');
     lines+=discLine('בפורטל:',they+' '+shown+' היום ל<b>'+fc+'</b>, כי התיקייה הזו רשומה בפורטל על שמו.');
     q='להמשיך להציג '+them+' ל'+fc+'?';
-    opts+=discOpt('כן, להציג ל'+fc,'נשאר כמו היום. הפורטל לא ישאל שוב.'+NOMOVE,'discAnswer('+i+',\'folder\')',true);
-    opts+=discOpt('לא, לא להציג ל'+fc,'יפסיקו להיות מוצגים ל'+fc+'. לא יוצגו לאף לקוח עד שיוקם בפורטל לקוח בשם "'+esc(g.billed_to||'')+'".'+NOMOVE,'discAnswer('+i+',\'billed\')',false);
-    opts+=discOpt('לא, להציג ללקוח אחר','תבחרי למי. יוצגו רק לו.','discOtherToggle('+i+')',false);
+    opts+=discOpt('כן, להציג ל'+fc,REMEMBER,'discAnswer('+i+',\'folder\')',true);
+    opts+=discOpt('להסיר מהתצוגה של '+fc,will+' ללקוח בשם "'+esc(g.billed_to||'')+'" כשיוקם בפורטל.','discAnswer('+i+',\'billed\')',false);
+    opts+=discOpt('להציג ללקוח אחר','תבחרי למי.','discOtherToggle('+i+')',false);
   }
-  var ex=g.sample?('האישור האחרון: '+esc(g.sample.date||'')+(g.sample.customer?' · '+esc(g.sample.customer):'')+(g.sample.code?' · '+esc(g.sample.code):'')):'';
   return '<div style="border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px;background:#fff">'+
     '<div style="font-size:14px;color:var(--ink,#1c2b33)">'+lines+
     '<div style="margin-top:6px;font-weight:600">'+q+'</div></div>'+
-    (ex?'<div class="muted" style="font-size:12px;margin-top:3px">'+ex+'</div>':'')+
     opts+
     '<div id="discOther-'+i+'" class="hidden" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)">'+
       '<input id="discQ-'+i+'" placeholder="הקלידי חלק משם הלקוח…" oninput="discSearch('+i+')" '+
@@ -395,7 +415,7 @@ function discBlock(g,i){
       '<div id="discRes-'+i+'" style="margin-top:4px"></div>'+
       '<button class="btn" style="padding:5px 12px;font-size:13px;margin-top:6px" onclick="discAnswer('+i+',\'other\')">להציג ללקוח שבחרתי</button> '+
       '<button class="btn btn-soft" style="padding:4px 9px;font-size:12px;margin-top:6px" '+
-        'onclick="discNewCard('+i+')">+ הלקוח לא קיים בפורטל? הקמת חברה חדשה</button>'+
+        'onclick="discNewCard('+i+')">+ הלקוח עוד לא בפורטל? הקמת חברה חדשה</button>'+
     '</div></div>';
 }
 function discOtherToggle(i){
@@ -441,7 +461,9 @@ async function discAnswer(i,v){
   var done='נשמר ✓';
   if(v==='same'){
     /* "כן, להציג ל…": שם התיקייה נוסף לכרטיס של הלקוח שבריכוז */
-    body.decision='link_folder'; body.client_id=g.billed_client_id;
+    /* 06/12: התשובה חלה על הצירוף תיקייה+שם בריכוז בלבד. אישור עתידי באותה
+       תיקייה עם שם אחר בריכוז (מוביל אחר ללקוח עקיף) יישאל מחדש. */
+    body.decision='billed';
   } else if(v==='other'){
     if(!DISC_PICK[i]){ toast('בחרי קודם לקוח מהרשימה'); return; }
     /* תיקייה שהמערכת לא מכירה: הבחירה גם מלמדת את המערכת את שם התיקייה;
