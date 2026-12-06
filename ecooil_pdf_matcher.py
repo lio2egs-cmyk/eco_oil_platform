@@ -230,13 +230,38 @@ with app.app_context():
             s = max(s, name_score(rec["owner"], ev.transporter) * 0.9)
         return s
 
+    def pair_score(rec, ev, ev_code):
+        """כללי הקבלה של התאמה (לא השתנו): None = הקובץ אינו מועמד לשורה."""
+        # קובץ עם קוד של שורה אחרת לעולם לא מוצמד לשורה עם קוד משלה
+        if ev_code and rec["code"] and rec["code"] != ev_code:
+            return None
+        osc = owner_score(rec, ev)
+        if osc < 0.5:
+            return None
+        if rec["name"]:
+            nsc = max([name_score(rec["name"], ev.customer or "")] +
+                      [name_score(rec["name"], b)
+                       for b in billed_variants(ev.billed_to)])
+            # weak/internal filename (e.g. 'קוביות', 'בריכה צפונית_160') is fine
+            # when the file sits in the billed party's own folder on the right
+            # day+stream — that is already strong evidence.
+            if nsc < 0.4 and osc < 1.0:
+                return None
+        else:
+            # no customer in the filename (older style) — trust a strong owner match
+            if osc < 0.7:
+                return None
+            nsc = 0.0
+        return osc + nsc
+
     matched = 0
     by_code = 0
     code_conflicts = []   # שורה עם קוד שקובץ הקוד שלה כבר נלקח / כפול
     unmatched = []
+    assigned = {}         # ev.id -> rec
+    rest = []             # שורות שלא נסגרו לפי קוד
     for ev in events:
         d = ev.event_date
-        bs = base_stream(ev.stream)
         ev_code = (ev.code or "").strip().upper() or None
         # שלב א — התאמה מוחלטת לפי קוד (חוק לימור 14/09/2026): קובץ שנושא את
         # קוד השורה הוא שלה, בלי ניקוד ובלי ניחוש. פותר את ההחלפה בין שני
@@ -245,45 +270,69 @@ with app.app_context():
             free = [r for r in code_index[(d.year, ev_code)] if not r["used"]]
             if len(free) == 1:
                 free[0]["used"] = True
-                ev.pdf_path = free[0]["path"]
-                matched += 1
+                assigned[ev.id] = free[0]
                 by_code += 1
                 continue
             code_conflicts.append((ev, [r["path"] for r in code_index[(d.year, ev_code)]]))
-        cands = index.get((d.year, d.month, d.day, bs), [])
-        best, best_score = None, 0.0
-        for rec in cands:
-            if rec["used"]:
-                continue
-            # קובץ עם קוד של שורה אחרת לעולם לא מוצמד לשורה עם קוד משלה
-            if ev_code and rec["code"] and rec["code"] != ev_code:
-                continue
-            osc = owner_score(rec, ev)
-            if osc < 0.5:
-                continue
-            if rec["name"]:
-                nsc = max([name_score(rec["name"], ev.customer or "")] +
-                          [name_score(rec["name"], b)
-                           for b in billed_variants(ev.billed_to)])
-                # weak/internal filename (e.g. 'קוביות', 'בריכה צפונית_160') is fine
-                # when the file sits in the billed party's own folder on the right
-                # day+stream — that is already strong evidence.
-                if nsc < 0.4 and osc < 1.0:
+        rest.append((ev, ev_code))
+
+    # שלב ב — כל השורות והקבצים של אותו יום+זרם נשקלים יחד, וההתאמה החזקה
+    # נסגרת קודם (לימור 06/12/2026, מקרה טק ג'ט / טורבין ג'ט). עד אז כל שורה
+    # לקחה לפי הסדר את הקובץ הטוב ביותר שנשאר, וכך שורת טק ג'ט "חטפה" את
+    # 'מינרלי_4.8_טורבין ג'ט.pdf' (אותו מוביל + המילה ג'ט) לפני שהגיע תורה של
+    # שורת טורבין ג'ט; האישור של טק ג'ט עצמה נשאר בלי שורה. בדיקה על יבש
+    # 06/12: 171 שורות מתוך 10,658 קיבלו קובץ אחר. הדירוג, מעל ניקוד הקבלה:
+    #   + שם הלקוח שבשם הקובץ זהה לשם הלקוח בשורה (ולא רק מילה משותפת);
+    #   + הזרם שבשם הקובץ זהה לזרם השורה ('מי שטיפה-בוצה' מול 'מי שטיפה');
+    #   שוויון מלא → לפי סדר השורות והקבצים, כמו קודם (הקורא מאפס את
+    #   pdf_path בכל ריצה, ולכן אין להישען על ההצמדה הקודמת).
+    groups = defaultdict(list)
+    for n, (ev, ev_code) in enumerate(rest):
+        d = ev.event_date
+        groups[(d.year, d.month, d.day, base_stream(ev.stream))].append((n, ev, ev_code))
+    for key, evs in groups.items():
+        pairs = []
+        # הזרם מכריע רק כשהוא מבדיל בין שורות היום (למשל 'מי שטיפה' מול
+        # 'מי שטיפה-בוצה'). כשכל השורות באותו זרם בדיוק אין בו מידע, והסדר
+        # הקודם (שורה ראשונה ← קובץ ראשון) נשמר.
+        stream_tells = len({frozenset(tokens(ev.stream or "")) for _, ev, _ in evs}) > 1
+        for n, ev, ev_code in evs:
+            for k, rec in enumerate(index.get(key, [])):
+                if rec["used"]:
                     continue
-            else:
-                # no customer in the filename (older style) — trust a strong owner match
-                if osc < 0.7:
+                sc = pair_score(rec, ev, ev_code)
+                if sc is None or sc <= 0:
                     continue
-                nsc = 0.0
-            score = osc + nsc
-            if score > best_score:
-                best, best_score = rec, score
-        if best:
-            best["used"] = True
-            ev.pdf_path = best["path"]
+                tf = tokens(re.sub(r"_[0-9]$", "", rec["name"] or ""))
+                tc = tokens(ev.customer or "")
+                sym = (len(tf & tc) / len(tf | tc)) if (tf and tc) else 0.0
+                fm = FNAME_RE.match(os.path.basename(rec["path"]))
+                same_stream = (stream_tells and bool(fm)
+                               and tokens(fm["stream"]) == tokens(ev.stream or ""))
+                pairs.append((-(sc + 0.5 * sym + (1.0 if same_stream else 0.0)),
+                              n, k, ev, rec))
+        pairs.sort(key=lambda p: p[:3])
+        for _, n, k, ev, rec in pairs:
+            if ev.id in assigned or rec["used"]:
+                continue
+            rec["used"] = True
+            assigned[ev.id] = rec
+
+    # כתיבה: שורה שהקובץ הישן שלה שויך עכשיו לשורה אחרת משתחררת ממנו (אחרת
+    # אותו אישור היה מוצג בשתי שורות) ונכנסת לרשימת ההשלמות.
+    taken = {rec["path"]: eid for eid, rec in assigned.items()}
+    released = 0
+    for ev in events:
+        rec = assigned.get(ev.id)
+        if rec is not None:
+            ev.pdf_path = rec["path"]
             matched += 1
         else:
+            if ev.pdf_path and taken.get(ev.pdf_path) not in (None, ev.id):
+                ev.pdf_path = None
+                released += 1
             unmatched.append(ev)
+    log.write(f"released (file now belongs to another row): {released}\n")
     db.session.commit()
 
     # Rows that never expect a certificate leave the gap list (Limor 20/07/2026):
