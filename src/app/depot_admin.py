@@ -122,10 +122,14 @@ PREARRIVAL_STATUS_HEB = {
 def prearrivals():
     """הגשות המידע המקדים מהפורטל — תצוגה למשרד (קריאה בלבד).
     קובץ ה-MSDS עצמו לא נטען לרשימה (defer) — רק סימון צורף/לא."""
-    rows = [r for r in (DepotPreArrival.query
-                        .options(defer(DepotPreArrival.msds_data))
-                        .order_by(DepotPreArrival.created_at.desc())
-                        .limit(100).all())
+    q = DepotPreArrival.query.options(defer(DepotPreArrival.msds_data))
+    # ?tank=A,B — כל ההגשות של המכלים האלה, בלי תקרת 100 האחרונות (לימור 07/12/2026:
+    # השוואת טופס שני מול ראשון לאותו מכל; המסך הרגיל מראה רק את 100 האחרונות).
+    tanks = [t for t in ("".join((request.args.get("tank") or "").split()).upper().split(",")) if t][:60]
+    if tanks:
+        q = q.filter(db.func.upper(db.func.replace(DepotPreArrival.tank_number, " ", "")).in_(tanks))
+    rows = [r for r in (q.order_by(DepotPreArrival.created_at.desc())
+                        .limit(500 if tanks else 100).all())
             if not (r.client and r.client.name in TEST_CLIENT_NAMES)]
     submitters = {u.id: u.email for u in User.query.filter(
         User.id.in_({r.submitted_by_user_id for r in rows if r.submitted_by_user_id})).all()} if rows else {}
@@ -154,6 +158,8 @@ def prearrivals():
             "status": r.status,
             "status_heb": PREARRIVAL_STATUS_HEB.get(r.status, r.status),
             "bridge_note": r.bridge_note or "",
+            "internal_ref": r.internal_ref or "",
+            "notes": r.notes or "",
             "posted_at": r.posted_at.isoformat() if r.posted_at else None,
         })
     counts = {s: 0 for s in PREARRIVAL_STATUS_HEB}
