@@ -48,6 +48,25 @@
   #edlg .btn{margin-top:0;width:auto;padding:10px 20px;font-size:14px;border-radius:10px}
   #edlg .btn.soft{background:#fff;color:var(--teal-dark);border:1.5px solid var(--teal)}
   #edlg .hint{font-size:12.5px;color:#888;margin-top:4px}
+  /* עדכון בקשה (לימור 07-09/12/2026): החלון גדל לכל שדות הבקשה + היסטוריית שינויים */
+  #edlg{width:min(560px,94vw);max-height:92vh;overflow-y:auto}
+  #edlg textarea{width:100%;padding:9px 11px;border:1.5px solid #cfd8d6;border-radius:9px;font-family:var(--fb);font-size:14px;background:#fff}
+  #edlg .two{display:flex;gap:10px}
+  #edlg .two>div{flex:1}
+  #edlg .opts{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px}
+  #edlg .opts label{display:flex;align-items:center;gap:6px;margin:0;font-size:14px;color:#222}
+  #edlg .opts input{width:auto}
+  #edlg .where{background:#EDF3F2;border-radius:9px;padding:7px 11px;margin-top:10px;font-size:13.5px;color:var(--navy)}
+  #edlg .lock{font-size:12px;color:#8a6d1a;margin-top:3px;display:none}
+  #edlg .row.locked .lock{display:block}
+  #edlg .row.locked input,#edlg .row.locked select{background:#f1f1f1;color:#777}
+  #edlg h4{font-family:var(--fh);font-size:14px;color:var(--navy);margin-top:20px;border-top:1px solid #e4e0d5;padding-top:12px}
+  #edHist table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px}
+  #edHist th{background:#EDF3F2;color:var(--navy);padding:4px 7px;text-align:right;border:1px solid #d5dedc}
+  #edHist td{padding:4px 7px;border:1px solid #e1e6e5;vertical-align:top}
+  #edHist .bad{color:#B23B32}
+  .dupBox{background:#FFF3D6;border:1.5px solid #E8C97A;color:#7a5a10;border-radius:12px;padding:12px 14px;margin-top:14px;font-size:14px;display:none}
+  .dupBox button{margin-top:8px}
   .btnnote{text-align:center;font-size:12.5px;color:#888;margin-top:8px}
   .legend{font-size:13px;color:#666;margin-top:14px}
   .legend .must-ex{color:#B23B32;font-weight:700}
@@ -199,6 +218,8 @@
       <textarea id="notes" rows="3" placeholder="כל דבר שחשוב שנדע ולא שאלנו עליו"></textarea>
     </div>
 
+    <div class="dupBox" id="dupBox"><span id="dupTxt"></span><br>
+      <button type="button" class="editBtn" id="dupBtn">✎ עדכון הבקשה הקיימת</button></div>
     <button class="btn" id="sendBtn" onclick="send()">שליחת המידע המקדים</button>
     <div class="btnnote">אחרי השליחה מופיע אישור על המסך, והבקשה נקלטת אצלנו אוטומטית.</div>
 
@@ -208,20 +229,63 @@
     </div>
   </div>
 
-  <!-- תיקון פרטים אחרי שליחה (לימור 06/10/2026): רק מרכז רווח ומוביל; הערך החדש דורס את מה שבקובץ -->
+  <!-- עדכון בקשה (לימור 07-09/12/2026, מקרה HGFU1602119): הטופס המקדים הוא גם טופס הבקשה לטיפולים.
+       כל עוד הנכס בדרך אלינו או אצלנו — מעדכנים את הבקשה הקיימת; כל שינוי נרשם עם תאריך, שעה ושם. -->
   <div id="overlay" onclick="closeEdit()"></div>
   <div id="edlg">
-    <h3>תיקון פרטים — <span id="edTank"></span></h3>
-    <div class="hint">אפשר לתקן או להשלים גם אחרי השליחה. הערך החדש מחליף את הקודם אצלנו, והמשרד מקבל הודעה.</div>
-    <div class="row"><label>מספרנו — מרכז רווח</label><input type="text" id="edRef" maxlength="100" placeholder="ריק = לא הוזן"></div>
+    <h3>עדכון בקשה — <span id="edTank"></span></h3>
+    <div class="hint">משנים רק את מה שצריך. הערך החדש מחליף את הקודם אצלנו, והמשרד מקבל הודעה.</div>
+    <div class="where" id="edWhere"></div>
+
+    <div class="row" data-f="material"><label>חומר אחרון</label>
+      <input type="text" id="edMaterial" list="matList" maxlength="200"><div class="lock"></div></div>
+    <div class="row two" data-f="un_class">
+      <div><label>מספר או"ם</label><input type="text" id="edUn" maxlength="20"></div>
+      <div><label>Class סכנה</label><input type="text" id="edCls" maxlength="20"></div>
+    </div>
+    <div class="row" data-f="un_class" style="margin-top:0"><div class="lock"></div></div>
+
+    <div class="row" data-f="purpose"><label>סוג שירות</label>
+      <div class="opts">
+        <label><input type="radio" name="edP" value="שטיפה + אחסנה" onchange="edPChange()"> שטיפה + אחסנה</label>
+        <label><input type="radio" name="edP" value="אחסנה בלבד" onchange="edPChange()"> אחסנה בלבד</label>
+        <label><input type="radio" name="edP" value="שטיפה בלבד" onchange="edPChange()"> שטיפה בלבד</label>
+        <label><input type="radio" name="edP" value="אחר" onchange="edPChange()"> אחר</label>
+      </div>
+      <input type="text" id="edPOther" maxlength="150" placeholder="נא לפרט" style="margin-top:6px;display:none">
+      <div class="lock"></div></div>
+
+    <div class="row" data-f="services"><label>טיפולים מוזמנים</label>
+      <div class="opts">
+        <label data-f="svc_dry"><input type="checkbox" id="edDry"> ייבוש</label>
+        <label data-f="svc_vacuum"><input type="checkbox" id="edVac"> בדיקת ואקום</label>
+        <label data-f="svc_photos"><input type="checkbox" id="edPhoto" onchange="edSvcChange()"> סט תמונות</label>
+        <label><input type="checkbox" id="edRepair" onchange="edSvcChange()"> תיקונים</label>
+      </div>
+      <select id="edPhotoType" style="margin-top:6px;display:none">
+        <option value="">בוחרים את סוג הסט…</option>
+        <option value="2 פנים / 4 חוץ">2 פנים / 4 חוץ</option>
+        <option value="סט מלא (הכל)">סט מלא (הכל)</option>
+      </select>
+      <input type="text" id="edRepairTxt" maxlength="200" placeholder="מה תרצו שנתקן?" style="margin-top:6px;display:none">
+      <div class="lock" id="edSvcLock"></div></div>
+
+    <div class="row" data-f="expected_date"><label>תאריך הגעה צפוי</label>
+      <input type="date" id="edDate" onchange="edDateEcho()"><div class="hint" id="edDateEcho"></div><div class="lock"></div></div>
+
     <div class="row"><label>מוביל מביא</label>
       <select id="edCarrier"><option value="">בוחרים מהרשימה…</option></select>
       <input type="text" id="edCarrierNew" maxlength="200" placeholder="או: מוביל חדש שלא ברשימה" style="margin-top:6px">
     </div>
+    <div class="row"><label>מספרנו — מרכז רווח</label><input type="text" id="edRef" maxlength="100" placeholder="ריק = לא הוזן"></div>
+    <div class="row"><label>הערות</label><textarea id="edNotes" rows="2" maxlength="200"></textarea></div>
+
     <div class="btns">
-      <button class="btn" onclick="saveEdit()">שמירת התיקון</button>
+      <button class="btn" id="edSave" onclick="saveEdit()">שמירת העדכון</button>
       <button class="btn soft" onclick="closeEdit()">ביטול</button>
     </div>
+
+    <div id="edHist"></div>
   </div>
 
   <div class="card" id="done">
@@ -278,6 +342,7 @@ function isoOk(t){
   return (s%11)%10===parseInt(t[10],10);
 }
 function tankLive(){
+  dupCheck();
   var t=document.getElementById('tank').value.toUpperCase().replace(/\s/g,'');
   var fld=document.getElementById('f_tank'), ok=document.getElementById('tankOk');
   if(t.length<11){ fld.classList.remove('bad'); ok.style.display='none'; return; }
@@ -357,7 +422,7 @@ async function loadPrev(){
        למשרד; שורת הצפי אצלנו מסומנת מבוטלת אוטומטית. */
     var act=p.can_cancel?'<button class="cancelBtn" onclick="cancelArrival('+p.id+',\''+p.tank_number+'\')">✖ ביטול הגעה</button>':'';
     /* תיקון פרטים אחרי שליחה (לימור 06/10/2026): מרכז רווח ומוביל בלבד */
-    if(p.can_amend) act='<button class="editBtn" title="תיקון או השלמה של מרכז רווח / מוביל" onclick="openEdit('+p.id+')">✎ תיקון פרטים</button>'+act;
+    if(p.can_amend) act='<button class="editBtn" title="שינוי חומר, סוג שירות, טיפולים, תאריך, מוביל או מרכז רווח" onclick="openEdit('+p.id+')">✎ עדכון בקשה</button>'+act;
     var carrier=p.carrier||(p.carrier_new?(p.carrier_new+' (חדש)'):'');
     h+='<tr><td>'+(d.length===3?d[2]+'/'+d[1]+'/'+d[0]:'')+'</td><td><b>'+p.tank_number+'</b></td>'+
        '<td>'+esc(p.material||'')+'</td><td>'+esc(carrier||'—')+amendLine(p.amend&&p.amend.carrier_in)+'</td>'+
@@ -386,18 +451,83 @@ function amendLine(a){
   var bad=(a.status==='rejected'||a.status==='error');
   return '<span class="amend'+(bad?' bad':'')+'">'+(bad?'⚠ ':'')+esc(a.status_heb)+(a.status!=='posted'?' → '+esc(a.value):'')+'</span>';
 }
+function edPChange(){
+  var v=(document.querySelector('input[name=edP]:checked')||{}).value;
+  document.getElementById('edPOther').style.display=(v==='אחר')?'block':'none';
+}
+function edSvcChange(){
+  document.getElementById('edPhotoType').style.display=document.getElementById('edPhoto').checked?'block':'none';
+  document.getElementById('edRepairTxt').style.display=document.getElementById('edRepair').checked?'block':'none';
+}
+function edDateEcho(){
+  var v=document.getElementById('edDate').value, el=document.getElementById('edDateEcho');
+  if(!v){ el.textContent=''; return; }
+  var q=v.split('-'), d=new Date(+q[0],+q[1]-1,+q[2]);
+  el.textContent='📅 '+d.toLocaleDateString('he-IL',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+}
+function dmyhm(iso){
+  /* השרת שומר UTC — מציגים בשעון ישראל, לא תלוי בשפת הדפדפן */
+  var d=new Date(iso+(/[zZ]|[+-]\d\d:\d\d$/.test(iso)?'':'Z'));
+  return d.toLocaleString('he-IL',{timeZone:'Asia/Jerusalem',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
+}
 function openEdit(id){
   var p=null; PREV_ROWS.forEach(function(r){ if(r.id===id) p=r; });
   if(!p) return;
   ED_ID=id;
+  var locks=p.locks||{};
   document.getElementById('edTank').textContent=p.tank_number;
+  var w=document.getElementById('edWhere');
+  w.textContent=p.where||''; w.style.display=p.where?'block':'none';
+  document.getElementById('edMaterial').value=p.material||'';
+  document.getElementById('edUn').value=p.un_number||'';
+  document.getElementById('edCls').value=p.hazard_class||'';
+  document.querySelectorAll('input[name=edP]').forEach(function(r){ r.checked=(r.value===p.purpose_raw); });
+  document.getElementById('edPOther').value=p.purpose_other||'';
+  document.getElementById('edDry').checked=!!p.svc_dry;
+  document.getElementById('edVac').checked=!!p.svc_vacuum;
+  document.getElementById('edPhoto').checked=!!p.svc_photos;
+  document.getElementById('edPhotoType').value=p.svc_photos||'';
+  document.getElementById('edRepair').checked=!!p.svc_repairs;
+  document.getElementById('edRepairTxt').value=p.svc_repairs||'';
+  document.getElementById('edDate').value=p.expected_iso||'';
   document.getElementById('edRef').value=p.internal_ref||'';
+  document.getElementById('edNotes').value=p.notes||'';
   var sel=document.getElementById('edCarrier');
   sel.value=p.carrier||'';
   if(p.carrier && sel.value!==p.carrier){ var o=document.createElement('option'); o.value=p.carrier; o.textContent=p.carrier; sel.appendChild(o); sel.value=p.carrier; }
   document.getElementById('edCarrierNew').value=p.carrier_new||'';
+  edPChange(); edSvcChange(); edDateEcho();
+  /* נעילות: מה שכבר בוצע אצלנו לא ניתן לשינוי מכאן — השדה אפור ומתחתיו הסיבה */
+  document.querySelectorAll('#edlg .row[data-f]').forEach(function(row){
+    var f=row.getAttribute('data-f'); if(f==='services') return;
+    var why=locks[f]||'';
+    row.classList.toggle('locked',!!why);
+    row.querySelectorAll('input,select').forEach(function(el){ el.disabled=!!why; });
+    var lk=row.querySelector('.lock'); if(lk) lk.textContent=why?('🔒 '+why+' — לשינוי פנו למשרד'):'';
+  });
+  var svcWhy='';
+  [['svc_dry','edDry'],['svc_vacuum','edVac'],['svc_photos','edPhoto']].forEach(function(x){
+    var why=locks[x[0]]||''; document.getElementById(x[1]).disabled=!!why; if(why) svcWhy=why;
+  });
+  document.getElementById('edPhotoType').disabled=!!locks.svc_photos;
+  var sl=document.getElementById('edSvcLock');
+  sl.textContent=svcWhy?('🔒 ייבוש, ואקום וסט תמונות: '+svcWhy+' — לשינוי פנו למשרד'):'';
+  sl.style.display=svcWhy?'block':'none';
+  /* היסטוריית השינויים של הבקשה: מתי, מי, מה היה ומה עכשיו */
+  var h='';
+  if((p.history||[]).length){
+    h='<h4>שינויים שנעשו בבקשה</h4><table><tr><th>מתי</th><th>מי</th><th>מה</th><th>היה</th><th>עכשיו</th><th>מצב</th></tr>';
+    p.history.slice().reverse().forEach(function(x){
+      var bad=(x.status==='rejected'||x.status==='error');
+      h+='<tr><td>'+esc(dmyhm(x.at))+'</td><td>'+esc(x.by||'')+'</td><td>'+esc(x.field)+'</td><td>'+esc(x.old||'ריק')+'</td><td>'+esc(x.new)+'</td>'+
+         '<td'+(bad?' class="bad"':'')+'>'+esc(x.status_heb)+(x.note?'<br>'+esc(x.note):'')+'</td></tr>';
+    });
+    h+='</table>';
+  }
+  document.getElementById('edHist').innerHTML=h;
   document.getElementById('overlay').style.display='block';
   document.getElementById('edlg').style.display='block';
+  document.getElementById('edlg').scrollTop=0;
 }
 function closeEdit(){
   document.getElementById('overlay').style.display='none';
@@ -407,22 +537,60 @@ function closeEdit(){
 async function saveEdit(){
   if(ED_ID===null) return;
   var p=null; PREV_ROWS.forEach(function(r){ if(r.id===ED_ID) p=r; });
-  var ref=document.getElementById('edRef').value.trim();
-  var car=document.getElementById('edCarrier').value, carNew=document.getElementById('edCarrierNew').value.trim();
-  if(car && carNew){ alert('בוחרים מוביל מהרשימה או מקלידים מוביל חדש — לא שניהם'); return; }
+  var v=function(id){ return document.getElementById(id).value.trim(); };
+  var ck=function(id){ return document.getElementById(id).checked; };
   var body={};
+  if(v('edMaterial')!==(p.material||'')) body.material=v('edMaterial');
+  if(v('edUn')!==(p.un_number||'') || v('edCls')!==(p.hazard_class||'')){ body.un_number=v('edUn'); body.hazard_class=v('edCls'); }
+  var pr=(document.querySelector('input[name=edP]:checked')||{}).value||'';
+  var po=(pr==='אחר')?v('edPOther'):'';
+  if(pr!==(p.purpose_raw||'') || po!==((p.purpose_raw==='אחר')?(p.purpose_other||''):'')){ body.purpose=pr; body.purpose_other=po; }
+  if(ck('edDry')!==!!p.svc_dry) body.svc_dry=ck('edDry');
+  if(ck('edVac')!==!!p.svc_vacuum) body.svc_vacuum=ck('edVac');
+  var ph=ck('edPhoto')?v('edPhotoType'):'';
+  if(ck('edPhoto') && !ph){ alert('סימנתם סט תמונות — נא לבחור את סוג הסט'); return; }
+  if(ph!==(p.svc_photos||'')) body.svc_photos=ph;
+  var rp=ck('edRepair')?v('edRepairTxt'):'';
+  if(ck('edRepair') && !rp){ alert('סימנתם תיקונים — נא לפרט מה לתקן'); return; }
+  if(rp!==(p.svc_repairs||'')) body.svc_repairs=rp;
+  if(v('edDate')!==(p.expected_iso||'')) body.expected_date=v('edDate');
+  if(v('edNotes')!==(p.notes||'')) body.notes=v('edNotes');
+  var ref=v('edRef');
+  var car=document.getElementById('edCarrier').value, carNew=v('edCarrierNew');
+  if(car && carNew){ alert('בוחרים מוביל מהרשימה או מקלידים מוביל חדש — לא שניהם'); return; }
   if(ref!==(p.internal_ref||'')) body.internal_ref=ref;
   if((car||carNew)!==(p.carrier||p.carrier_new||'')){ body.carrier=car; body.carrier_new=carNew; }
   if(!Object.keys(body).length){ alert('לא שונה דבר'); return; }
-  var r=await api('/depot/portal/prearrivals/'+ED_ID+'/amend',{method:'POST',
-    headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  if(!r) return;
-  var d={}; try{ d=await r.json(); }catch(_){}
-  if(r.ok){
-    closeEdit();
-    alert(d.live?'התיקון נשמר ✓ השורה תיפתח אצלנו עם הפרטים החדשים.':'התיקון נקלט ✓ הקובץ שלנו יתעדכן בסבב הקרוב, והמשרד קיבל הודעה.');
-    loadPrev();
-  } else alert(d.error||'התיקון לא נקלט — נסו שוב או פנו למשרד');
+  var btn=document.getElementById('edSave'); btn.disabled=true;
+  try{
+    var r=await api('/depot/portal/prearrivals/'+ED_ID+'/amend',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(!r) return;
+    var d={}; try{ d=await r.json(); }catch(_){}
+    if(r.ok){
+      closeEdit();
+      alert(d.live?'העדכון נשמר ✓ השורה תיפתח אצלנו עם הפרטים החדשים.':'העדכון נקלט ✓ הרישום אצלנו מתעדכן בדקות הקרובות, והמשרד קיבל הודעה.');
+      loadPrev();
+    } else alert(d.error||'העדכון לא נקלט — נסו שוב או פנו למשרד');
+  } finally { btn.disabled=false; }
+}
+/* למכל כבר יש בקשה פתוחה → לא שולחים טופס שני; מציעים לעדכן את הקיימת */
+function showDup(id, txt){
+  var p=null; PREV_ROWS.forEach(function(r){ if(r.id===id) p=r; });
+  document.getElementById('dupTxt').textContent=txt;
+  var b=document.getElementById('dupBtn');
+  b.style.display=p?'inline-block':'none';
+  b.onclick=function(){ openEdit(id); };
+  var box=document.getElementById('dupBox'); box.style.display='block';
+  box.scrollIntoView({behavior:'smooth',block:'center'});
+}
+function dupCheck(){
+  var t=document.getElementById('tank').value.toUpperCase().replace(/\s/g,''), hit=null;
+  if(t.length===11) PREV_ROWS.forEach(function(r){ if(!hit && r.can_amend && (r.tank_number||'').toUpperCase().replace(/\s/g,'')===t) hit=r; });
+  if(hit){
+    var d=(hit.created_at||'').slice(0,10).split('-');
+    showDup(hit.id,'למכל '+t+' כבר יש אצלנו בקשה פתוחה מ-'+d[2]+'/'+d[1]+'/'+d[0]+'. כדי לשנות חומר, סוג שירות, טיפולים או תאריך — מעדכנים את הבקשה הקיימת.');
+  } else document.getElementById('dupBox').style.display='none';
 }
 
 function togglePayers(){
@@ -477,7 +645,9 @@ async function send(){
       window.scrollTo(0,0);
       return;
     }
-    var e=(await r.json()).errors||{};
+    var jr=await r.json();
+    if(r.status===409 && jr.existing_id){ await loadPrev(); showDup(jr.existing_id, jr.error); return; }
+    var e=jr.errors||{};
     var order=['tank_number','material','un_number','hazard_class','carrier','purpose','expected_date','svc_photos','svc_repairs','msds'];
     var keymap={tank_number:'tank',material:'material',un_number:'un',hazard_class:'class',carrier:'carrier',
                 purpose:'purpose',expected_date:'date',svc_photos:'services',svc_repairs:'services',msds:'msds'};

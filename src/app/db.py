@@ -1206,6 +1206,21 @@ class DepotBridgeStatus(db.Model):
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
 
+class DepotOpenVisit(db.Model):
+    """הביקורים הפתוחים בקובץ החי כפי שהגשר של יעל רואה אותם — כולל שורות צפי
+    ("בדרך להיכנס") שעוד אין להן מספר ביקור ולכן אינן בתמונת המלאי השעתית.
+    נולד עם "עדכון בקשה" (לימור 07-09/12/2026, מקרה HGFU1602119): הפורטל צריך
+    לדעת אם לבקשה של הלקוח יש ביקור חי (מעדכנים אותה) או שהנכס כבר יצא (טופס חדש
+    = כניסה חדשה), ואם השטיפה כבר בוצעה (סוג השירות ננעל). החלפה מלאה בכל דחיפה."""
+    __tablename__ = "depot_open_visits"
+
+    tank = db.Column(db.String(40), primary_key=True)            # בלי רווחים, אותיות גדולות
+    status = db.Column(db.String(40), nullable=False)            # הסטטוס בקובץ, כלשונו
+    customer = db.Column(db.String(200))                         # "לקוח" (ובהיעדרו גורם מחוייב אחסנה)
+    wash_date = db.Column(db.Date)                               # תאריך שטיפה, אם בוצעה
+    pushed_at = db.Column(db.DateTime, nullable=False)
+
+
 class FieldInstructions(db.Model):
     """Phase-3 instructions engine (Yoav's rules 19/07): per-tank wash type,
     PPE level and material, keyed by tank number. Single row, JSON blob,

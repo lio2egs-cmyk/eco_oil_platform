@@ -17,7 +17,7 @@
 עם הערכים החדשים, בלי רשומה לגשר. כנ"ל בקשת שחרור שעוד לא נמשכה.
 """
 import json
-from datetime import datetime
+from datetime import date, datetime
 
 from flask import Blueprint, current_app, jsonify, request
 from flask_jwt_extended import get_jwt_identity, jwt_required
@@ -27,13 +27,146 @@ from .db import (db, DepotAmendment, DepotArrivalCancel, DepotAssetSnapshot, Dep
                  DepotFormOptions, DepotPreArrival, DepotReleaseRequest, User)
 from .ecooil_bridge import ecooil_bridge_required
 from .depot_assets import OPEN_STATES as REQ_OPEN_STATES, _client_payer_keys, _norm
-from .depot_portal import _depot_client_for_request
+from .depot_portal import PHOTO_SETS, PURPOSES, _depot_client_for_request
 from .field import bridge_required
 
 depot_amend = Blueprint("depot_amend", __name__)
 
 AMEND_OPEN = ("pending", "fetched")
-FIELD_HEB = {"internal_ref": "מרכז רווח", "carrier_in": "מוביל מביא", "carrier_out": "מוביל אוסף"}
+FIELD_HEB = {"internal_ref": "מרכז רווח", "carrier_in": "מוביל מביא", "carrier_out": "מוביל אוסף",
+             # עדכון בקשה (לימור 07-09/12/2026): הטופס המקדים הוא גם טופס הבקשה לטיפולים
+             "material": "חומר אחרון", "un_class": 'או"ם / Class', "purpose": "סוג שירות",
+             "expected_date": "תאריך הגעה צפוי", "svc_dry": "ייבוש", "svc_vacuum": "בדיקת ואקום",
+             "svc_photos": "סט תמונות", "svc_repairs": "תיקונים", "notes": "הערות"}
+YES, NO, NONE_TXT = "כן", "לא", "ללא"
+
+
+def _purpose_text(purpose, other):
+    return ("אחר: %s" % (other or "")).strip() if purpose == "אחר" else (purpose or "")
+
+
+def _dmy(d):
+    return d.strftime("%d/%m/%Y") if d else ""
+
+
+def _request_changes(pa, data, locks):
+    """עדכון בקשה: משווה את מה שהלקוח שלח לבקשה הקיימת, מעדכן את הבקשה ומחזיר
+    ([(שדה, ישן, חדש)], None) או (None, (הודעת שגיאה, קוד)). שדה שלא נשלח = לא נגעו בו."""
+    out = []
+
+    def locked(field):
+        why = locks.get(field)
+        return ("אי אפשר לעדכן %s — %s. לשינוי פנו למשרד." % (FIELD_HEB[field], why), 409) if why else None
+
+    if "material" in data:
+        new, old = str(data.get("material") or "").strip()[:200], (pa.material or "").strip()
+        if new != old:
+            if not new:
+                return None, ("חסר החומר האחרון", 400)
+            if locked("material"):
+                return None, locked("material")
+            pa.material = new
+            out.append(("material", old, new))
+
+    if "un_number" in data or "hazard_class" in data:
+        un = str(data.get("un_number", pa.un_number) or "").strip()[:20]
+        cl = str(data.get("hazard_class", pa.hazard_class) or "").strip()[:20]
+        old = "%s / %s" % (pa.un_number or "", pa.hazard_class or "")
+        new = "%s / %s" % (un, cl)
+        if new != old:
+            if not un or not cl:
+                return None, ('חסר מספר או"ם או Class סכנה', 400)
+            if locked("un_class"):
+                return None, locked("un_class")
+            pa.un_number, pa.hazard_class = un, cl
+            out.append(("un_class", old, new))
+
+    if "purpose" in data:
+        purpose = str(data.get("purpose") or "").strip()
+        other = str(data.get("purpose_other") or "").strip()[:150]
+        if purpose not in PURPOSES:
+            return None, ("חסר סוג השירות", 400)
+        if purpose == "אחר" and not other:
+            return None, ('בחרתם "אחר" — נא לפרט', 400)
+        old, new = _purpose_text(pa.purpose, pa.purpose_other), _purpose_text(purpose, other)
+        if new != old:
+            if locked("purpose"):
+                return None, locked("purpose")
+            pa.purpose, pa.purpose_other = purpose, (other or None) if purpose == "אחר" else None
+            out.append(("purpose", old, new))
+
+    if "expected_date" in data:
+        raw = str(data.get("expected_date") or "").strip()
+        try:
+            new_d = date.fromisoformat(raw) if raw else None
+        except ValueError:
+            return None, ("תאריך הגעה לא תקין", 400)
+        if new_d != pa.expected_date:
+            if new_d is None:
+                return None, ("חסר תאריך הגעה צפוי", 400)
+            if (date.today() - new_d).days > 7:
+                return None, ("תאריך ההגעה שנבחר (%s) כבר עבר — בדקו שהיום והחודש לא התחלפו"
+                              % _dmy(new_d), 400)
+            if locked("expected_date"):
+                return None, locked("expected_date")
+            out.append(("expected_date", _dmy(pa.expected_date), _dmy(new_d)))
+            pa.expected_date = new_d
+
+    for key in ("svc_dry", "svc_vacuum"):
+        if key in data:
+            new_b, old_b = bool(data.get(key)), bool(getattr(pa, key))
+            if new_b != old_b:
+                if locked(key):
+                    return None, locked(key)
+                setattr(pa, key, new_b)
+                out.append((key, YES if old_b else NO, YES if new_b else NO))
+
+    if "svc_photos" in data:
+        new, old = str(data.get("svc_photos") or "").strip(), (pa.svc_photos or "").strip()
+        if new and new not in PHOTO_SETS:
+            return None, ("סוג סט התמונות לא מוכר", 400)
+        if new != old:
+            if locked("svc_photos"):
+                return None, locked("svc_photos")
+            pa.svc_photos = new or None
+            out.append(("svc_photos", old or NO, new or NO))
+
+    for key in ("svc_repairs", "notes"):
+        if key in data:
+            new, old = str(data.get(key) or "").strip()[:200], (getattr(pa, key) or "").strip()
+            if new != old:
+                setattr(pa, key, new or None)
+                out.append((key, old or NONE_TXT, new or NONE_TXT))
+    return out, None
+
+
+def _revert_request(pa, a):
+    """הגשר דחה עדכון (בדיקת האמת מול הקובץ) → הבקשה חוזרת לערך הקודם, כדי
+    שהלקוח יראה בפורטל את מה שבאמת רשום אצלנו."""
+    old = a.old_value or ""
+    if len(old) >= 200:          # ערך ארוך שנחתך ברשומת העדכון — לא משחזרים חלקי
+        return
+    f = a.field
+    if f == "material" and old:
+        pa.material = old
+    elif f == "un_class" and " / " in old:
+        pa.un_number, pa.hazard_class = [x.strip() for x in old.split(" / ", 1)]
+    elif f == "purpose" and old:
+        if old.startswith("אחר:"):
+            pa.purpose, pa.purpose_other = "אחר", old.split(":", 1)[1].strip() or None
+        elif old in PURPOSES:
+            pa.purpose, pa.purpose_other = old, None
+    elif f == "expected_date":
+        try:
+            pa.expected_date = datetime.strptime(old, "%d/%m/%Y").date() if old else None
+        except ValueError:
+            pass
+    elif f in ("svc_dry", "svc_vacuum"):
+        setattr(pa, f, old == YES)
+    elif f == "svc_photos":
+        pa.svc_photos = None if old in ("", NO) else old
+    elif f in ("svc_repairs", "notes"):
+        setattr(pa, f, None if old in ("", NONE_TXT) else old)
 # מה הלקוח רואה ליד הפריט (ניסוח קצר, שלושה מצבים כמו בבקשות השחרור)
 STATUS_HEB = {
     "pending": "ממתין לעדכון במשרד",
@@ -109,9 +242,25 @@ def amend_prearrival(row_id):
     if open_cancel is not None:
         return jsonify(error="יש ביטול הגעה בטיפול להגשה הזו"), 409
 
+    # עדכון בקשה (09/12/2026): מעדכנים רק בקשה שהביקור שלה חי — הנכס בדרך אלינו או אצלנו.
+    from .depot_request_state import request_states, tank_key
+    same_tank = [r for r in DepotPreArrival.query.filter_by(client_id=client.id).order_by(
+        DepotPreArrival.id.desc()).limit(200).all() if tank_key(r.tank_number) == tank_key(pa.tank_number)]
+    state = request_states(client, same_tank).get(pa.id) or {"live": False, "locks": {}}
+    if not state["live"]:
+        return jsonify(error="הבקשה הזו סגורה — הנכס יצא מאיתנו או שיש לו בקשה חדשה יותר. "
+                             "לכניסה חדשה ממלאים טופס חדש."), 409
+
     data = request.get_json(silent=True) or {}
     made = []
     live = pa.status == "pending"       # הגשר עוד לא משך — מעדכנים במקום
+
+    changes, err = _request_changes(pa, data, state["locks"])
+    if err:
+        db.session.rollback()
+        return jsonify(error=err[0]), err[1]
+    for field, old, new in changes:
+        made.append(_mk(client, "prearrival", pa.tank_number, field, old, new, prearrival_id=pa.id))
 
     if "internal_ref" in data:
         new = _ref_clean(data.get("internal_ref"))
@@ -235,7 +384,7 @@ def _notify_office(made, client, pa=None, asset=None):
                    f"<b>{a.new_value or '—'}</b> &nbsp;(היה: {a.old_value or 'ריק'}) — {how}"
                    + (" · מוביל שלא ברשימה — לבדיקת המשרד" if a.carrier_is_new else ""))
     html = f"""<div dir="rtl" style="font-family:Arial,sans-serif">
-<p>הלקוח תיקן בפורטל הדיפו <b>פרטים אחרי שליחה</b>. הערך החדש דורס את מה שבקובץ (הכרעת לימור 06/10/2026).</p>
+<p>הלקוח <b>עדכן בקשה</b> בפורטל הדיפו. הערך החדש מחליף את מה שבקובץ.</p>
 <table style="border-collapse:collapse">
 {tr("לקוח", client.name)}
 {tr("מספר איזוטנק", tank)}
@@ -246,7 +395,7 @@ def _notify_office(made, client, pa=None, asset=None):
 <p style="margin-top:14px"><a href="https://depot.eco-oil.co.il/depot-admin"
 style="background:#5B9E96;color:#fff;padding:9px 18px;border-radius:8px;
 text-decoration:none;font-weight:bold">לצפייה — מסך ניהול הדיפו</a></p></div>"""
-    send_office_email(subject=f"תיקון פרטים מהפורטל — {tank} ({client.name})",
+    send_office_email(subject=f"עדכון בקשה מהפורטל — {tank} ({client.name})",
                       html=html, to="shtifot@eco-oil.co.il")
 
 
@@ -313,6 +462,10 @@ def bridge_ack_amendment():
         return jsonify(error="status must be posted/rejected/error"), 400
     a.status = status
     a.bridge_note = (data.get("note") or "")[:400] or None
+    if status == "rejected" and a.kind == "prearrival" and a.prearrival_id:
+        pa = db.session.get(DepotPreArrival, a.prearrival_id)
+        if pa is not None:
+            _revert_request(pa, a)
     if status == "posted":
         a.posted_at = datetime.utcnow()
         # הפורטל דורס: תמונת המלאי מציגה את הערך החדש כבר עכשיו, לא רק

@@ -207,6 +207,18 @@ def submit_prearrival():
     if errors:
         return jsonify(errors=errors), 400
 
+    # "עדכון בקשה" (לימור 07-09/12/2026, מקרה HGFU1602119): כל עוד הנכס אצלנו או בדרך
+    # אלינו, לא נפתח טופס שני — הלקוח מעדכן את הבקשה הקיימת. אחרי שהנכס יצא, טופס
+    # חדש הוא כניסה חדשה ומתקבל כרגיל.
+    from .depot_request_state import live_request_for
+    existing = live_request_for(client, fields["tank_number"])
+    if existing is not None:
+        return jsonify(
+            existing_id=existing.id,
+            error=("למכל %s כבר יש אצלנו בקשה פתוחה מ-%s. כדי לשנות חומר, סוג שירות, "
+                   "טיפולים או תאריך — מעדכנים את הבקשה הקיימת."
+                   % (existing.tank_number, existing.created_at.strftime("%d/%m/%Y")))), 409
+
     row = DepotPreArrival(client_id=client.id,
                           submitted_by_user_id=int(get_jwt_identity()),
                           source="portal", **fields)
@@ -240,18 +252,31 @@ def my_prearrivals():
                 DepotArrivalCancel.prearrival_id.in_([r.id for r in rows] or [0]))
         .order_by(DepotArrivalCancel.id).all())}
     # תיקון פרטים אחרי שליחה (לימור 06/10/2026): התיקון האחרון לכל (הגשה, שדה)
-    amends = {}
-    for a in (DepotAmendment.query
-              .filter(DepotAmendment.kind == "prearrival",
-                      DepotAmendment.prearrival_id.in_([r.id for r in rows] or [0]))
-              .order_by(DepotAmendment.id).all()):
+    amends, history = {}, {}
+    all_amends = (DepotAmendment.query
+                  .filter(DepotAmendment.kind == "prearrival",
+                          DepotAmendment.prearrival_id.in_([r.id for r in rows] or [0]))
+                  .order_by(DepotAmendment.id).all())
+    who = {u.id: (u.contact_name or u.email or "") for u in User.query.filter(
+        User.id.in_({a.submitted_by_user_id for a in all_amends if a.submitted_by_user_id} or {0})).all()}
+    from .depot_amend import FIELD_HEB as _FIELD_HEB
+    from .depot_request_state import request_states
+    for a in all_amends:
         amends[(a.prearrival_id, a.field)] = a
+        history.setdefault(a.prearrival_id, []).append({
+            "at": a.created_at.isoformat(), "by": who.get(a.submitted_by_user_id, ""),
+            "field": _FIELD_HEB.get(a.field, a.field),
+            "old": a.old_value or "", "new": a.new_value or "",
+            "status": a.status, "status_heb": AMEND_STATUS_HEB.get(a.status, a.status),
+            "note": a.bridge_note if a.status in ("rejected", "error") else None})
+    states = request_states(client, rows)
     out = []
     for r in rows:
         c = open_cancels.get(r.id)
         status = heb.get(r.status, r.status)
         can_cancel = r.status in CANCELLABLE_STATES and c is None
-        can_amend = r.status in CANCELLABLE_STATES and c is None
+        st = states.get(r.id) or {"live": False, "locks": {}, "where": ""}
+        can_amend = st["live"]
         if c is not None and c.status in ("pending", "fetched"):
             status = "ביטול ההגעה בטיפול המשרד"
         elif c is not None and c.status == "rejected":
@@ -272,6 +297,15 @@ def my_prearrivals():
             "carrier": r.carrier or "",
             "carrier_new": r.carrier_new or "",
             "amend": {f: _amend_view(amends.get((r.id, f))) for f in ("internal_ref", "carrier_in")},
+            # עדכון בקשה (09/12/2026): הערכים הנוכחיים של כל שדה שאפשר לעדכן
+            "where": st["where"], "locks": st["locks"],
+            "un_number": r.un_number or "", "hazard_class": r.hazard_class or "",
+            "purpose_raw": r.purpose or "", "purpose_other": r.purpose_other or "",
+            "expected_iso": r.expected_date.isoformat() if r.expected_date else "",
+            "svc_dry": bool(r.svc_dry), "svc_vacuum": bool(r.svc_vacuum),
+            "svc_photos": r.svc_photos or "", "svc_repairs": r.svc_repairs or "",
+            "notes": r.notes or "",
+            "history": history.get(r.id, []),
         })
     return jsonify(prearrivals=out)
 
@@ -558,6 +592,18 @@ def bridge_ack():
         r.msds_data = None
     db.session.commit()
     return jsonify(ok=True, id=r.id, status=r.status)
+
+
+@depot_portal.route("/bridge/open-visits", methods=["POST"])
+@bridge_required
+def bridge_open_visits():
+    """הגשר של יעל דוחף את כל הביקורים הפתוחים בקובץ החי (כולל שורות צפי) —
+    החלפה מלאה. מזה הפורטל יודע אם לבקשה יש ביקור חי ומה כבר בוצע בו."""
+    items = (request.get_json(silent=True) or {}).get("items")
+    if not isinstance(items, list):
+        return jsonify(error="items list required"), 400
+    from .depot_request_state import replace_open_visits
+    return jsonify(ok=True, count=replace_open_visits(items))
 
 
 @depot_portal.route("/bridge/form-options", methods=["POST"])
