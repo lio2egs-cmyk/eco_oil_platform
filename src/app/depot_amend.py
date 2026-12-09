@@ -191,9 +191,15 @@ def _ref_clean(v):
     return (str(v or "")).strip()[:100]
 
 
+API_BY = "מערכת הלקוח (API)"      # עדכון שהגיע מהמערכת של הלקוח — בלי משתמש
+NO_CHANGE = "לא שונה דבר"
+
+
 def _mk(client, kind, tank, field, old, new, **kw):
+    # user_id=None → העדכון הגיע מהמערכת של הלקוח (API); בלי המפתח → המשתמש המחובר
+    uid = kw.pop("user_id") if "user_id" in kw else int(get_jwt_identity())
     return DepotAmendment(
-        client_id=client.id, submitted_by_user_id=int(get_jwt_identity()),
+        client_id=client.id, submitted_by_user_id=uid,
         kind=kind, tank=tank, field=field,
         old_value=(old or "")[:200] or None, new_value=(new or "")[:200] or None,
         **kw)
@@ -223,24 +229,32 @@ def amend_view(a):
 @depot_amend.route("/depot/portal/prearrivals/<int:row_id>/amend", methods=["POST"])
 @jwt_required()
 def amend_prearrival(row_id):
-    """תיקון מרכז רווח / מוביל מביא בהגשה קיימת. רק ההגשה של הלקוח המחובר,
-    רק כשההגעה לא בוטלה ואין ביטול פתוח. ההגשה עצמה מתעדכנת (כדי שהרשימה
-    תציג את הערך החדש); אם הגשר כבר פתח שורה — רשומת תיקון לגשר."""
+    """עדכון בקשה מהמסך של הלקוח בפורטל."""
     client = _depot_client_for_request()
     if client is None:
         return jsonify(error="depot customers only"), 403
+    payload, code = apply_request_update(client, row_id, request.get_json(silent=True) or {},
+                                         int(get_jwt_identity()))
+    return jsonify(**payload), code
+
+
+def apply_request_update(client, row_id, data, user_id):
+    """עדכון בקשה קיימת — אותו קוד למסך הפורטל ולמערכת של הלקוח (API, user_id=None).
+    רק הבקשה של הלקוח, רק כשההגעה לא בוטלה ואין ביטול פתוח, ורק כשהביקור חי.
+    הבקשה עצמה מתעדכנת; אם הגשר כבר פתח שורה — רשומת תיקון לגשר לכל שדה.
+    מחזיר (מילון תשובה, קוד)."""
     pa = db.session.get(DepotPreArrival, row_id)
     if pa is None or pa.client_id != client.id:
-        return jsonify(error="ההגשה לא נמצאה"), 404
+        return {"error": "ההגשה לא נמצאה"}, 404
     if pa.status == "cancelled":
-        return jsonify(error="ההגעה בוטלה — אין מה לתקן"), 409
+        return {"error": "ההגעה בוטלה — אין מה לתקן"}, 409
     if pa.status == "error":
-        return jsonify(error="ההגשה בבירור מול המשרד — פנו אלינו לתיקון"), 409
+        return {"error": "ההגשה בבירור מול המשרד — פנו אלינו לתיקון"}, 409
     open_cancel = (DepotArrivalCancel.query
                    .filter(DepotArrivalCancel.prearrival_id == pa.id,
                            DepotArrivalCancel.status.in_(("pending", "fetched"))).first())
     if open_cancel is not None:
-        return jsonify(error="יש ביטול הגעה בטיפול להגשה הזו"), 409
+        return {"error": "יש ביטול הגעה בטיפול להגשה הזו"}, 409
 
     # עדכון בקשה (09/12/2026): מעדכנים רק בקשה שהביקור שלה חי — הנכס בדרך אלינו או אצלנו.
     from .depot_request_state import request_states, tank_key
@@ -248,47 +262,46 @@ def amend_prearrival(row_id):
         DepotPreArrival.id.desc()).limit(200).all() if tank_key(r.tank_number) == tank_key(pa.tank_number)]
     state = request_states(client, same_tank).get(pa.id) or {"live": False, "locks": {}}
     if not state["live"]:
-        return jsonify(error="הבקשה הזו סגורה — הנכס יצא מאיתנו או שיש לו בקשה חדשה יותר. "
-                             "לכניסה חדשה ממלאים טופס חדש."), 409
+        return {"error": "הבקשה הזו סגורה — הנכס יצא מאיתנו או שיש לו בקשה חדשה יותר. "
+                             "לכניסה חדשה ממלאים טופס חדש."}, 409
 
-    data = request.get_json(silent=True) or {}
     made = []
     live = pa.status == "pending"       # הגשר עוד לא משך — מעדכנים במקום
 
     changes, err = _request_changes(pa, data, state["locks"])
     if err:
         db.session.rollback()
-        return jsonify(error=err[0]), err[1]
+        return {"error": err[0]}, err[1]
     for field, old, new in changes:
-        made.append(_mk(client, "prearrival", pa.tank_number, field, old, new, prearrival_id=pa.id))
+        made.append(_mk(client, "prearrival", pa.tank_number, field, old, new, prearrival_id=pa.id, user_id=user_id))
 
     if "internal_ref" in data:
         new = _ref_clean(data.get("internal_ref"))
         old = (pa.internal_ref or "").strip()
         if new != old:
             if not new:
-                return jsonify(error="מרכז רווח לא נמחק מהפורטל — להסרה פנו למשרד"), 400
+                return {"error": "מרכז רווח לא נמחק מהפורטל — להסרה פנו למשרד"}, 400
             pa.internal_ref = new
             made.append(_mk(client, "prearrival", pa.tank_number, "internal_ref", old, new,
-                            prearrival_id=pa.id))
+                            prearrival_id=pa.id, user_id=user_id))
 
     if "carrier" in data or "carrier_new" in data:
         carrier = (str(data.get("carrier") or "")).strip()[:200]
         carrier_new = (str(data.get("carrier_new") or "")).strip()[:200]
         if carrier and carrier not in _carriers():
-            return jsonify(error="המוביל שנבחר אינו ברשימה — בחרו מהרשימה או הקלידו מוביל חדש"), 400
+            return {"error": "המוביל שנבחר אינו ברשימה — בחרו מהרשימה או הקלידו מוביל חדש"}, 400
         if not carrier and not carrier_new:
-            return jsonify(error="בוחרים מוביל מהרשימה או מקלידים מוביל חדש"), 400
+            return {"error": "בוחרים מוביל מהרשימה או מקלידים מוביל חדש"}, 400
         new = carrier or carrier_new
         old = pa.carrier or pa.carrier_new or ""
         if new != old:
             pa.carrier = carrier or None
             pa.carrier_new = carrier_new or None
             made.append(_mk(client, "prearrival", pa.tank_number, "carrier_in", old, new,
-                            prearrival_id=pa.id, carrier_is_new=not carrier))
+                            prearrival_id=pa.id, user_id=user_id, carrier_is_new=not carrier))
 
     if not made:
-        return jsonify(error="לא שונה דבר"), 400
+        return {"error": NO_CHANGE}, 400
     for a in made:
         if live:
             a.status, a.posted_at = "posted", datetime.utcnow()
@@ -299,7 +312,8 @@ def amend_prearrival(row_id):
         _notify_office(made, client, pa=pa)
     except Exception as exc:
         current_app.logger.error("amendment office notification failed: %s", exc)
-    return jsonify(ok=True, live=live, ids=[a.id for a in made]), 201
+    return {"ok": True, "live": live, "ids": [a.id for a in made],
+            "changed": [{"field": a.field, "old": a.old_value, "new": a.new_value} for a in made]}, 201
 
 
 # ------------------------------------------------------------- הנכסים שלנו
@@ -390,7 +404,7 @@ def _notify_office(made, client, pa=None, asset=None):
 {tr("מספר איזוטנק", tank)}
 {tr("איפה", where)}
 {rows}
-{tr("תוקן על ידי", submitter.email if submitter else None)}
+{tr("תוקן על ידי", submitter.email if submitter else API_BY)}
 </table>
 <p style="margin-top:14px"><a href="https://depot.eco-oil.co.il/depot-admin"
 style="background:#5B9E96;color:#fff;padding:9px 18px;border-radius:8px;

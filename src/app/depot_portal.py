@@ -264,7 +264,7 @@ def my_prearrivals():
     for a in all_amends:
         amends[(a.prearrival_id, a.field)] = a
         history.setdefault(a.prearrival_id, []).append({
-            "at": a.created_at.isoformat(), "by": who.get(a.submitted_by_user_id, ""),
+            "at": a.created_at.isoformat(), "by": (who.get(a.submitted_by_user_id, "") if a.submitted_by_user_id else "מערכת הלקוח (API)"),
             "field": _FIELD_HEB.get(a.field, a.field),
             "old": a.old_value or "", "new": a.new_value or "",
             "status": a.status, "status_heb": AMEND_STATUS_HEB.get(a.status, a.status),

@@ -157,6 +157,8 @@ def api_list_prearrivals():
     cancels = {c.prearrival_id: c for c in DepotArrivalCancel.query.filter(
         DepotArrivalCancel.prearrival_id.in_([r.id for r in rows] or [0]))
         .order_by(DepotArrivalCancel.id).all()}
+    from .depot_request_state import request_states
+    states = request_states(key.client, rows)
     out = []
     for r in rows:
         c = cancels.get(r.id)
@@ -172,6 +174,9 @@ def api_list_prearrivals():
             "status_text": PREARRIVAL_STATUS_HEB.get(r.status, r.status),
             "cancel": ({"status": c.status, "note": c.bridge_note} if c is not None else None),
             "can_cancel": r.status in CANCELLABLE_STATES and c is None,
+            # עדכון בקשה (09/12/2026): האם אפשר לעדכן, ואילו שדות נעולים (שדה → הסיבה)
+            "can_update": bool(states.get(r.id, {}).get("live")),
+            "locked": states.get(r.id, {}).get("locks") or {},
         })
     api_log(key, ip, "prearrivals", 200, rows=len(out))
     return jsonify(count=len(out), prearrivals=out)
@@ -267,6 +272,53 @@ def api_submit_prearrival():
     api_log(key, ip, ep, 201, rows=1, note="id %d %s" % (row.id, row.tank_number))
     return jsonify(id=row.id, tank_number=row.tank_number, status=row.status,
                    status_text=PREARRIVAL_STATUS_HEB["pending"]), 201
+
+
+# שדות שמותר לשלוח בעדכון בקשה. שדה שלא נשלח = לא נוגעים בו.
+UPDATE_FIELDS = ("material", "un_number", "hazard_class", "purpose", "purpose_other",
+                 "expected_date", "svc_dry", "svc_vacuum", "svc_photos", "svc_repairs",
+                 "notes", "internal_ref", "carrier", "carrier_new")
+
+
+@depot_api_write.route("/prearrivals/<int:row_id>/update", methods=["POST"])
+def api_update_prearrival(row_id):
+    """עדכון בקשה קיימת (לימור 09/12/2026) — אותו קוד, אותן נעילות, אותו רישום ואותה
+    הודעה למשרד כמו הכפתור "עדכון בקשה" בפורטל. שולחים רק את השדות שמשתנים.
+    בקשה שלא השתנה בה דבר (למשל ניסיון חוזר אחרי ניתוק) = 200 עם changed ריק."""
+    from .depot_amend import NO_CHANGE, apply_request_update
+    ep = "prearrivals:update"
+    key, ip, fail = api_gate(ep, write=True)
+    if fail is not None:
+        return fail
+    d = request.get_json(silent=True)
+    if not isinstance(d, dict):
+        return _api_fail(400, "body is not a JSON object", key=key, ip=ip, endpoint=ep)
+    unknown = sorted(k for k in d if k not in UPDATE_FIELDS)
+    if unknown:
+        return _api_fail(422, "unknown fields: " + ", ".join(unknown), key=key, ip=ip, endpoint=ep,
+                         errors={k: "שדה לא מוכר בעדכון בקשה" for k in unknown})
+    data = dict(d)
+    if "purpose" in data:
+        p = str(data.get("purpose") or "").strip()
+        data["purpose"] = PURPOSE_CODES.get(p, p)
+    for k in ("svc_dry", "svc_vacuum"):
+        if k in data:
+            data[k] = _truthy(data[k])
+    if "svc_photos" in data:
+        ph = data.get("svc_photos")
+        ph = "" if ph in (None, False) or str(ph).strip().lower() in ("", "0", "false", "no", "none") else str(ph).strip()
+        data["svc_photos"] = PHOTO_CODES.get(ph, ph)
+    payload, code = apply_request_update(key.client, row_id, data, None)
+    if code == 400 and payload.get("error") == NO_CHANGE:
+        api_log(key, ip, ep, 200, rows=0, note="prearrival %d no change" % row_id)
+        return jsonify(id=row_id, changed=[]), 200
+    if code >= 400:
+        return _api_fail(422 if code == 400 else code, "update %d: %s" % (row_id, payload.get("error")),
+                         key=key, ip=ip, endpoint=ep, errors={"update": payload.get("error")})
+    api_log(key, ip, ep, 201, rows=len(payload["changed"]),
+            note="prearrival %d: %s" % (row_id, ", ".join(c["field"] for c in payload["changed"])))
+    return jsonify(id=row_id, changed=payload["changed"],
+                   applied="immediately" if payload["live"] else "within minutes"), 201
 
 
 @depot_api_write.route("/prearrivals/<int:row_id>/cancel", methods=["POST"])
