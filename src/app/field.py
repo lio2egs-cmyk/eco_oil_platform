@@ -24,7 +24,8 @@ from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt
 
 from .db import (db, FieldDevice, FieldEvent, FieldPhoto, FieldOnsiteAsset,
-                 FieldBoard, FieldInstructions, FieldNotices, FieldPhoneLink, FieldPhonePhoto)
+                 FieldBoard, FieldInstructions, FieldNotices, FieldPhoneLink, FieldPhonePhoto,
+                 FieldForeignAsset, FieldForeignActivity)
 
 field = Blueprint("field", __name__, url_prefix="/field/api")
 
@@ -221,10 +222,32 @@ def onsite_assets(device):
     q = FieldOnsiteAsset.query
     if atype in ASSET_TYPES:
         q = q.filter_by(asset_type=atype)
-    return jsonify({"assets": [
+    assets = [
         {"asset_type": a.asset_type, "tank_number": a.tank_number,
          "customer": a.customer, "status": a.status}
-        for a in q.order_by(FieldOnsiteAsset.tank_number).all()]})
+        for a in q.order_by(FieldOnsiteAsset.tank_number).all()]
+    # נכסים / פעילויות זרים במגרש (13/12/2026): מופיעים בכל המסכים עם סימון;
+    # מכל זר שמופיע גם בקובץ — מוצג פעם אחת, כזר (הסימון גובר).
+    foreign = active_foreign(atype)
+    if foreign:
+        keys = {norm_tank(f.tank_number) for f in foreign}
+        assets = [a for a in assets if norm_tank(a["tank_number"]) not in keys]
+        assets += [{"asset_type": f.asset_type, "tank_number": f.tank_number,
+                    "customer": "", "status": "נכס זר", "foreign": True,
+                    "foreign_reason": f.reason}
+                   for f in foreign]
+    return jsonify({"assets": assets})
+
+
+def norm_tank(t):
+    return "".join(str(t or "").split()).upper()
+
+
+def active_foreign(atype=None):
+    q = FieldForeignAsset.query.filter(FieldForeignAsset.ended_at.is_(None))
+    if atype in ASSET_TYPES:
+        q = q.filter_by(asset_type=atype)
+    return q.order_by(FieldForeignAsset.tank_number).all()
 
 
 @field.route("/board", methods=["GET"])
@@ -305,6 +328,52 @@ def bridge_ack():
         done += 1
     db.session.commit()
     return jsonify({"ok": True, "updated": done})
+
+
+# ------------------------------------- נכסים / פעילויות זרים במגרש (13/12/2026)
+@field.route("/bridge/foreign", methods=["GET"])
+@bridge_required
+def bridge_foreign():
+    """הרשימה הפעילה — הגשר שואל בכל סבב ומדלג על הקובץ החי לנכסים האלה."""
+    return jsonify({"assets": [
+        {"id": f.id, "tank_number": norm_tank(f.tank_number), "asset_type": f.asset_type,
+         "reason": f.reason} for f in active_foreign()]})
+
+
+@field.route("/bridge/foreign-activity", methods=["POST"])
+@bridge_required
+def bridge_foreign_activity():
+    """הגשר רשם דיווח של נכס זר כנוכחות. אידמפוטנטי לפי event_id (סבב שחוזר
+    על אותו דיווח לא יוצר שורה כפולה)."""
+    d = request.get_json(silent=True) or {}
+    tank = norm_tank(d.get("tank_number"))[:MAX_TANK_LEN]
+    etype = str(d.get("event_type") or "").strip()[:20]
+    try:
+        event_at = datetime.fromisoformat(d.get("event_at"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "event_at required"}), 400
+    if not tank or not etype:
+        return jsonify({"error": "tank_number and event_type required"}), 400
+    eid = d.get("event_id")
+    fa = (FieldForeignAsset.query.filter(FieldForeignAsset.ended_at.is_(None))
+          .filter(db.func.upper(db.func.replace(FieldForeignAsset.tank_number, " ", "")) == tank)
+          .first())
+    row = FieldForeignActivity.query.filter_by(event_id=eid).first() if eid else None
+    if row is None:
+        row = FieldForeignActivity(event_id=eid)
+        db.session.add(row)
+    row.foreign_asset_id = fa.id if fa else d.get("foreign_asset_id")
+    row.tank_number = tank
+    row.asset_type = (d.get("asset_type") or "")[:10] or None
+    row.event_type = etype
+    row.event_at = event_at
+    row.worker_name = (d.get("worker_name") or "")[:120] or None
+    row.photos = int(d.get("photos") or 0)
+    row.folder = (d.get("folder") or "")[:400] or None
+    row.source = "מסופון"
+    row.note = (d.get("note") or "")[:300] or None
+    db.session.commit()
+    return jsonify({"ok": True, "id": row.id})
 
 
 # ------------------------------------------------ office → tablet notices (10/09/2026)

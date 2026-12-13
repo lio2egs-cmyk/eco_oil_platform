@@ -1278,6 +1278,51 @@ class FieldPhonePhoto(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
 
+class FieldForeignAsset(db.Model):
+    """נכסים / פעילויות זרים במגרש (הכרעת לימור 13/12/2026, מקרה SVSU2400120 —
+    פיילוט של יואב שדווח כביקור דיפו ונכנס לקובץ, לחיוב ולפורטל הלקוח).
+    נכס שנמצא פיזית במגרש אבל אינו חלק מהדיפו: הטאבלט מציג אותו עם סימון,
+    העובד יכול לדווח לו כניסה/יציאה/פעולה, והגשר רושם נוכחות בלבד — לא כותב
+    לקובץ החי ולא מפעיל את נוהל השער. מנוהל במסך ניהול הדיפו.
+    אף פעם לא נמחק: הוצאה מהרשימה = תאריך סיום (ended_at), ההיסטוריה נשמרת."""
+    __tablename__ = "field_foreign_assets"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tank_number = db.Column(db.String(40), nullable=False, index=True)   # בלי רווחים, אותיות גדולות
+    asset_type = db.Column(db.String(10), nullable=False, default="iso")  # iso | rt
+    reason = db.Column(db.String(300), nullable=False)                   # למשל "פיילוט של יואב"
+    approved_by = db.Column(db.String(120))                              # מי אישר
+    added_by = db.Column(db.String(120))                                 # מי הוסיף במסך
+    added_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    ended_at = db.Column(db.DateTime)                                    # ריק = ברשימה עכשיו
+    ended_by = db.Column(db.String(120))
+    end_note = db.Column(db.String(300))
+
+    activities = db.relationship("FieldForeignActivity", backref="asset",
+                                 order_by="FieldForeignActivity.event_at.desc()")
+
+
+class FieldForeignActivity(db.Model):
+    """פעילות של נכס זר: דיווח מהטאבלט שהגשר רשם כנוכחות (event_id = הדיווח),
+    או רישום ידני מהמסך (event_id ריק). event_at = שעון מקומי כפי שדווח."""
+    __tablename__ = "field_foreign_activities"
+
+    id = db.Column(db.Integer, primary_key=True)
+    foreign_asset_id = db.Column(db.Integer, db.ForeignKey("field_foreign_assets.id"), index=True)
+    tank_number = db.Column(db.String(40), nullable=False, index=True)
+    asset_type = db.Column(db.String(10))
+    event_id = db.Column(db.Integer, unique=True)                        # FieldEvent.id; ריק ברישום ידני
+    event_type = db.Column(db.String(20), nullable=False)                # entry/exit/wash/repairs/photos/other
+    event_at = db.Column(db.DateTime, nullable=False)
+    worker_name = db.Column(db.String(120))
+    photos = db.Column(db.Integer, default=0)
+    folder = db.Column(db.String(400))                                   # איפה התמונות בכונן המרכזי
+    source = db.Column(db.String(20), default="מסופון")                  # מסופון | ידני
+    note = db.Column(db.String(300))
+    recorded_by = db.Column(db.String(120))
+    recorded_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+
 class DepotMovement(db.Model):
     """רשימת התנועות האחת בענן — מקור משותף למייל כל-שעתיים ול-API של הלקוח
     (בקשת טנקו/ניר, הכרעת לימור 22/10/2026). הגשר של יעל מחשב את התנועות

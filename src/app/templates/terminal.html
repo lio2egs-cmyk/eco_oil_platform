@@ -435,10 +435,26 @@ function renderInstructions(tank) {
   p.classList.remove("hidden");
 }
 
+// נכסים / פעילויות זרים במגרש (לימור 13/12/2026): נכס שנמצא במגרש ואינו חלק מהדיפו
+const isForeign = tank => onsiteAssets.some(a => a.foreign &&
+  (a.tank_number || "").replace(/\s+/g, "").toUpperCase() === (tank || "").replace(/\s+/g, "").toUpperCase());
+const foreignReason = tank => (onsiteAssets.find(a => a.foreign &&
+  (a.tank_number || "").replace(/\s+/g, "").toUpperCase() === (tank || "").replace(/\s+/g, "").toUpperCase()) || {}).foreign_reason || "";
+
 function chooseTank(tank, cust) {
   cancelUnlisted();
   selectedTank = tank;
   const c = document.getElementById("chosen");
+  if (isForeign(tank)) {
+    c.style.background = "#fff1e0"; c.style.borderColor = "#d9822b";
+    c.textContent = "⚑ נבחר: " + tank + " — נכס זר, לא חלק מהדיפו" + (foreignReason(tank) ? " (" + foreignReason(tank) + ")" : "") +
+                    ". הדיווח יירשם כנוכחות במגרש בלבד.";
+    c.classList.remove("hidden");
+    renderInstructions(null);
+    document.getElementById("tankResults").innerHTML = "";
+    document.getElementById("tankSearch").value = "";
+    return;
+  }
   c.style.background = "#dff0e2"; c.style.borderColor = "#1d8a3a";
   c.textContent = "✓ נבחר: " + tank + (cust ? " — " + cust : "");
   c.classList.remove("hidden");
@@ -480,8 +496,9 @@ function checkTyped() {
 
 function pickPool() {
   // בכניסה מציעים רק את הצפויים להיכנס; בשאר המסכים — כל הנכסים במגרש
+  // נכס זר מוצע גם בכניסה — העובד יכול לדווח לו כניסה (13/12/2026)
   return flowType === "entry"
-    ? onsiteAssets.filter(a => (a.status || "").trim() === "בדרך להיכנס")
+    ? onsiteAssets.filter(a => a.foreign || (a.status || "").trim() === "בדרך להיכנס")
     : onsiteAssets;
 }
 
@@ -510,8 +527,10 @@ function filterTanks() {
   };
   const matches = pool.filter(matchQ);
   const ends = a => norm(a.tank_number).replace(/[^0-9]/g, "").endsWith(q) ? 1 : 0;
-  const mkBtn = a =>
-    `<button type="button" style="font-size:22px; padding:14px; border-radius:10px; border:2px solid var(--brand); background:#fff; color:#222; text-align:right;"
+  const mkBtn = a => a.foreign
+    ? `<button type="button" style="font-size:22px; padding:14px; border-radius:10px; border:2px solid #d9822b; background:#fff8ef; color:#222; text-align:right;"
+      onclick='chooseTank(${JSON.stringify(a.tank_number)}, "")'>⚑ ${a.tank_number} — נכס זר, לא חלק מהדיפו</button>`
+    : `<button type="button" style="font-size:22px; padding:14px; border-radius:10px; border:2px solid var(--brand); background:#fff; color:#222; text-align:right;"
       onclick='chooseTank(${JSON.stringify(a.tank_number)}, ${JSON.stringify(a.customer || "")})'>${a.tank_number}${a.customer ? " — " + a.customer : ""}</button>`;
   if (!matches.length && flowType === "entry") {
     // המספר לא בצפויים — אולי המכל כבר במגרש (המשרד כבר רשם את הכניסה)?

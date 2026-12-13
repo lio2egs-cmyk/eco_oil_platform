@@ -88,6 +88,24 @@
     <div id="amList" class="muted" style="overflow-x:auto">טוען…</div>
   </div>
 
+  <!-- נכסים / פעילויות זרים במגרש (לימור 13/12/2026, מקרה SVSU2400120): נכס שנמצא במגרש
+       ואינו חלק מהדיפו. הטאבלט מסמן אותו, והגשר רושם נוכחות בלי לגעת בקובץ החי. -->
+  <div class="card">
+    <h3>⚑ נכסים / פעילויות זרים במגרש <span class="pill" id="fgCount"></span></h3>
+    <p class="muted" style="margin-bottom:10px">נכס שנמצא פיזית במגרש ואינו חלק מהדיפו (פיילוט, בדיקה וכד'). בטאבלט הוא מופיע עם הסימון ⚑,
+      ודיווחים עליו נרשמים כאן כנוכחות. הם לא נכנסים לקובץ החי (EcoDepot.xlsx), לחיוב או לפורטל הלקוח.</p>
+    <div class="row">
+      <input type="text" id="fgTank" placeholder="מספר הנכס" style="max-width:170px" oninput="fgCheckTank()">
+      <select id="fgType" style="padding:7px;border:1px solid var(--line);border-radius:8px">
+        <option value="iso">איזוטנק</option><option value="rt">מכלית</option></select>
+      <input type="text" id="fgReason" placeholder="למה הוא במגרש (למשל: פיילוט של יואב)" style="max-width:300px">
+      <input type="text" id="fgApproved" placeholder="מי אישר" style="max-width:140px">
+      <button class="btn" onclick="fgAdd()">+ הוספה לרשימה</button>
+    </div>
+    <div class="muted" id="fgTankHint" style="margin:-4px 0 8px"></div>
+    <div id="fgList" class="muted" style="overflow-x:auto">טוען…</div>
+  </div>
+
   <div class="card hidden" id="newCard">
     <h3>הקמת חברת דיפו חדשה</h3>
     <div class="row"><input type="text" id="newName" placeholder="שם החברה — כפי שמופיע בעמודת גורם מחוייב בקובץ"></div>
@@ -363,6 +381,119 @@ async function reload(){
   loadReleaseRequests();
   loadAmendments();
   loadCerts();
+  loadForeign();
+}
+
+/* ── נכסים / פעילויות זרים במגרש (13/12/2026) ── */
+var FG_ROWS=[], FG_OPEN={};
+function fgIsoValid(code){
+  var s=(code||'').replace(/\s+/g,'').toUpperCase();
+  if(!/^[A-Z]{4}\d{7}$/.test(s)) return null;
+  var L={}, n=10, abc='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  for(var i=0;i<abc.length;i++){ while(n%11===0) n++; L[abc[i]]=n++; }
+  var sum=0; for(var j=0;j<10;j++){ var c=s[j]; sum+=((c>='0'&&c<='9')?+c:L[c])*Math.pow(2,j); }
+  return (sum%11)%10===+s[10];
+}
+function fgCheckTank(){
+  var v=fgIsoValid(document.getElementById('fgTank').value), h=document.getElementById('fgTankHint');
+  h.style.color=v===false?'#b3261e':'#2c7a52';
+  h.textContent=v===null?'':(v?'✓ מספר מכל תקין':'⚠ ספרת הביקורת לא מתאימה — כדאי לבדוק את המספר על המכל');
+}
+async function loadForeign(){
+  var r=await api('/depot/admin/foreign');
+  if(!r||!r.ok){ document.getElementById('fgList').textContent='שגיאה בטעינת הרשימה'; return; }
+  var d=await r.json(); FG_ROWS=d.assets||[]; renderForeign();
+}
+function fgLast(a){
+  var x=a.activities[0]; if(!x) return '<span class="muted">עוד לא דווחה פעילות</span>';
+  return esc(x.event_type_heb)+' · '+esc(x.event_at);
+}
+function renderForeign(){
+  var act=FG_ROWS.filter(function(a){return !a.ended_at;}), old=FG_ROWS.filter(function(a){return a.ended_at;});
+  document.getElementById('fgCount').textContent=act.length?(act.length+' במגרש'):'';
+  var h='';
+  if(!act.length) h+='<div class="muted">אין כרגע נכסים זרים ברשימה.</div>';
+  else {
+    h+='<table><tr><th>נכס</th><th>סוג</th><th>למה במגרש</th><th>אישר</th><th>ברשימה מ-</th><th>פעילות אחרונה</th><th></th></tr>';
+    act.forEach(function(a){ h+=fgRow(a,true); });
+    h+='</table>';
+  }
+  if(old.length){
+    h+='<details style="margin-top:10px"><summary class="muted" style="cursor:pointer">הוצאו מהרשימה ('+old.length+')</summary>'+
+       '<table><tr><th>נכס</th><th>סוג</th><th>למה היה במגרש</th><th>אישר</th><th>ברשימה מ-</th><th>הוצא</th><th></th></tr>';
+    old.forEach(function(a){ h+=fgRow(a,false); });
+    h+='</table></details>';
+  }
+  document.getElementById('fgList').innerHTML=h;
+}
+function fgRow(a,active){
+  var warn=a.on_live_file?('<div style="color:#b3261e;font-size:12px;margin-top:3px">⚠ מופיע גם בקובץ החי (EcoDepot.xlsx) כ"'+
+      esc(a.on_live_file.status)+'"'+(a.on_live_file.customer?' אצל '+esc(a.on_live_file.customer):'')+' — את השורה בקובץ מטפלים בנפרד</div>'):'';
+  var h='<tr><td><b>'+esc(a.tank_number)+'</b>'+warn+'</td><td>'+esc(a.asset_type_heb)+'</td><td>'+esc(a.reason)+'</td>'+
+        '<td>'+esc(a.approved_by)+'<div class="muted" style="font-size:11.5px">הוסיף: '+esc(a.added_by)+'</div></td>'+
+        '<td>'+fmtDT(a.added_at)+'</td>';
+  if(active) h+='<td>'+fgLast(a)+'</td>';
+  else h+='<td>'+fmtDT(a.ended_at)+'<div class="muted" style="font-size:11.5px">'+esc(a.ended_by)+(a.end_note?' — '+esc(a.end_note):'')+'</div></td>';
+  h+='<td style="white-space:nowrap"><button class="btn btn-soft" onclick="fgToggle('+a.id+')">📋 פעילות ('+a.activities.length+')</button>';
+  if(active) h+=' <button class="btn btn-soft" onclick="fgEnd('+a.id+')">הוצאה מהרשימה</button>';
+  h+='</td></tr>';
+  if(FG_OPEN[a.id]){
+    h+='<tr><td colspan="7" style="background:#F8FBFA">';
+    if(a.activities.length){
+      h+='<table><tr><th>מתי</th><th>פעולה</th><th>מי דיווח</th><th>תמונות</th><th>איפה התמונות</th><th>מקור</th><th>הערה</th></tr>';
+      a.activities.forEach(function(x){
+        h+='<tr><td>'+esc(x.event_at)+'</td><td>'+esc(x.event_type_heb)+'</td><td>'+esc(x.worker||(x.source==='ידני'?'—':''))+'</td>'+
+           '<td>'+(x.photos||'—')+'</td><td class="muted" dir="ltr" style="font-size:12px;text-align:right">'+esc(x.folder||'—')+'</td><td>'+esc(x.source)+'</td><td class="muted">'+esc(x.note)+'</td></tr>';
+      });
+      h+='</table>';
+    } else h+='<div class="muted">עוד לא נרשמה פעילות לנכס הזה.</div>';
+    if(active){
+      h+='<div class="row" style="margin-top:8px"><span class="muted">רישום ידני:</span>'+
+         '<select id="fgEt'+a.id+'" style="padding:6px;border:1px solid var(--line);border-radius:8px">'+
+         '<option value="entry">כניסה</option><option value="exit">יציאה</option><option value="wash">שטיפה</option>'+
+         '<option value="repairs">תיקונים</option><option value="other">אחר</option></select>'+
+         '<input type="date" id="fgD'+a.id+'" style="padding:6px;border:1px solid var(--line);border-radius:8px">'+
+         '<input type="time" id="fgT'+a.id+'" style="padding:6px;border:1px solid var(--line);border-radius:8px">'+
+         '<input type="text" id="fgN'+a.id+'" placeholder="הערה" style="max-width:260px">'+
+         '<button class="btn btn-soft" onclick="fgManual('+a.id+')">✎ רישום</button></div>';
+    }
+    h+='</td></tr>';
+  }
+  return h;
+}
+function fgToggle(id){ FG_OPEN[id]=!FG_OPEN[id]; renderForeign(); }
+async function fgAdd(){
+  var tank=document.getElementById('fgTank').value.replace(/\s+/g,'').toUpperCase();
+  var type=document.getElementById('fgType').value;
+  var reason=document.getElementById('fgReason').value.trim(), appr=document.getElementById('fgApproved').value.trim();
+  if(!tank||!reason||!appr){ toast('צריך למלא מספר נכס, למה הוא במגרש ומי אישר'); return; }
+  var v=fgIsoValid(tank);
+  if(v===false && !confirm('ספרת הביקורת של '+tank+' לא מתאימה.\nכדאי לבדוק את המספר על המכל. להוסיף בכל זאת?')) return;
+  if(!confirm('להוסיף את '+tank+' לרשימת הנכסים הזרים במגרש?\n\nמהרגע הזה בטאבלט הוא יופיע עם הסימון ⚑, ודיווחים עליו יירשמו כאן כנוכחות — לא בקובץ החי ולא בחיוב.')) return;
+  var r=await api('/depot/admin/foreign',{method:'POST',body:JSON.stringify({tank_number:tank,asset_type:type,reason:reason,approved_by:appr})});
+  if(r&&r.ok){
+    var d=await r.json();
+    ['fgTank','fgReason','fgApproved'].forEach(function(i){ document.getElementById(i).value=''; });
+    document.getElementById('fgTankHint').textContent='';
+    toast(tank+' נוסף לרשימה ✓'+(d.asset&&d.asset.on_live_file?' — שימו לב: הוא מופיע גם בקובץ החי':''));
+    loadForeign();
+  } else { var e={}; try{ e=await r.json(); }catch(_){ } toast(e.error||'ההוספה נכשלה'); }
+}
+async function fgEnd(id){
+  var a=FG_ROWS.filter(function(x){return x.id===id;})[0]; if(!a) return;
+  var note=prompt('להוציא את '+a.tank_number+' מרשימת הנכסים הזרים?\n\nמהרגע הזה דיווחים עליו בטאבלט יטופלו כמו כל מכל, כולל נוהל השער. ההיסטוריה שלו נשמרת כאן.\n\nאפשר לכתוב סיבה (למשל: יצא מהמגרש 20/12):','');
+  if(note===null) return;
+  var r=await api('/depot/admin/foreign/'+id+'/end',{method:'POST',body:JSON.stringify({note:note})});
+  if(r&&r.ok){ toast(a.tank_number+' הוצא מהרשימה'); loadForeign(); }
+  else { var e={}; try{ e=await r.json(); }catch(_){ } toast(e.error||'הפעולה נכשלה'); }
+}
+async function fgManual(id){
+  var et=document.getElementById('fgEt'+id).value, dt=document.getElementById('fgD'+id).value,
+      tm=document.getElementById('fgT'+id).value, nt=document.getElementById('fgN'+id).value;
+  if(!dt){ toast('צריך לבחור תאריך'); return; }
+  var r=await api('/depot/admin/foreign/'+id+'/activity',{method:'POST',body:JSON.stringify({event_type:et,date:dt,time:tm||'00:00',note:nt})});
+  if(r&&r.ok){ toast('הפעילות נרשמה ✓'); FG_OPEN[id]=true; loadForeign(); }
+  else { var e={}; try{ e=await r.json(); }catch(_){ } toast(e.error||'הרישום נכשל'); }
 }
 
 /* בקשות שחרור/ביטול מהפורטל (שלב 3 — אישור יואב 02/09). הגשר מעדכן את
