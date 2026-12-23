@@ -1119,106 +1119,81 @@ def _parse_decl_date(raw):
     return last_valid_day(d) if d.day == 1 else d
 
 
-def _homs_clients_for_account(account_clients):
-    """שורות גיליון ח.פ.-היתר-תוקף ששייכות לחשבון (לימור 03/09): שורה שייכת
-    כשעמודת "סוג לקוח" שלה — שם המוביל המביא, לרוב בכתיב מקוצר ("צ. כץ") —
-    תואמת את שם הכרטיס או אחת מצורות הכתיב שלו: שוויון מנורמל, או שכל מילות
-    המוביל מופיעות בשם הכרטיס (מקוצר מול מלא). "ישיר" וריק לעולם לא נחשבים."""
-    import json as _json
-    from .db import EcoOilValiditySnapshot
-
-    snap = EcoOilValiditySnapshot.query.first()
-    if snap is None or not snap.data:
-        return []
-    try:
-        sheet_rows = _json.loads(snap.data).get("rows", [])
-    except Exception:
-        return []
-    keys, word_sets = set(), []
-    for c in account_clients:
-        for n in [c.name] + [a.strip() for a in (c.billing_aliases or "").splitlines()
-                             if a.strip()]:
-            nn = _norm_name(n)
-            if nn:
-                keys.add(nn)
-                word_sets.append(set(nn.split()))
-    out = []
-    for r in sheet_rows:
-        ref = _norm_name(r.get("referrer"))
-        if not ref or ref == "ישיר":
-            continue
-        ref_words = set(ref.split())
-        if ref in keys or any(ref_words <= ws for ws in word_sets):
-            # "בתוקף עד" = היום האחרון בתוקף (החודש שבמסד חסום מה-1 בו, לימור
-            # 19/11) — "01/11/2026" במסד מוצג למוביל כ-31/10/2026
-            shown = {}
-            for label, raw in (r.get("streams") or {}).items():
-                dd = _parse_decl_date(raw)
-                shown[label] = dd.strftime("%d/%m/%Y") if dd else raw
-            out.append({"name": r.get("name"), "streams": shown})
-    out.sort(key=lambda x: (x.get("name") or ""))
-    return out
-
-
-def _expiring_declarations(account_clients, today=None):
-    """התראת הדף הראשי (לימור 19/11/2026): הצהרות שתוקפן מסתיים בקרוב — במקום
-    מייל ללימור עם רשימת "מי עומד לפוג". מקור: תמונת גיליון ח.פ.-היתר-תוקף.
-      * של מי: השורות של החשבון עצמו (שם הכרטיס / צורת כתיב, גם עם סיומת
-        אתר: "אור ברקן בע"מ, אתר שוהם"), ושל הלקוחות שהמוביל מביא ("סוג לקוח").
-      * מתי: לאורך החודש שלפני החסימה. החודש שרשום במסד חסום מה-1 בו
-        (decl_auto.block_start), ולכן "11/2026" במסד = התראה בכל אוקטובר,
-        עם "בתוקף עד 31/10/2026". מה-1 בנובמבר אין התראה כאן — האישורים של
-        הפריקות מאז נחסמים במסך המסמכים. מתחדש במסד → נעלם לבד.
-    מחזיר [{"name", "stream", "until"}] ממוין לפי תאריך."""
+def _declaration_overview(account_clients, today=None):
+    """מצב ההצהרות בדף הראשי (לימור 23/12/2026) — מגיליון ח.פ.-היתר-תוקף:
+      table    — הלקוחות שהמוביל מביא: שורה לכל לקוח+זרם, לפי תאריך התפוגה.
+                 פגה = אדום בהיר (כל הפגות, בלי קשר למתי), מסתיימת = צהוב.
+      expired / expiring — השורות של החשבון עצמו (לקוח ישיר: אין לו טבלה),
+                 לתיבה האדומה ולתיבה הצהובה.
+    שייכות: שורה של המוביל = עמודת "סוג לקוח" (לרוב בכתיב מקוצר, "צ. כץ")
+    שווה לשם הכרטיס או לצורת כתיב שלו, או שכל מילותיה מופיעות בו; "ישיר"
+    וריק לעולם לא. שורה של החשבון עצמו = שם הלקוח, גם עם סיומת אתר.
+    מצב: כמו החסימה (decl_auto) — החודש שבמסד חסום מה-1 בו, וכמה שורות באותו
+    שם מתאחדות לפי התאריך המאוחר, כדי שהצהרה שחודשה לא תוצג כפגה.
+    "מסתיימת" = לאורך החודש האחרון בתוקף (לימור 19/11)."""
     import json as _json
     from datetime import date as _date
     from .db import EcoOilValiditySnapshot
     from .decl_auto import _parse, block_start, last_valid_day
 
+    empty = {"table": [], "expired": [], "expiring": []}
     snap = EcoOilValiditySnapshot.query.first()
     if snap is None or not snap.data:
-        return []
+        return empty
     try:
         sheet_rows = _json.loads(snap.data).get("rows", [])
-    except Exception:
-        return []
+    except ValueError:
+        return empty
     today = today or _date.today()
     keys = set()
     for c in account_clients:
-        for n in [c.name] + [a.strip() for a in (c.billing_aliases or "").splitlines()
-                             if a.strip()]:
+        for n in [c.name] + (c.billing_aliases or "").splitlines():
             nn = _norm_name(n)
             if nn:
                 keys.add(nn)
-    carried = {(_norm_name(h.get("name"))) for h in _homs_clients_for_account(account_clients)}
-    seen, out = set(), []
+    word_sets = [set(k.split()) for k in keys]
+
+    names, dates, carried, own = {}, {}, set(), set()
     for r in sheet_rows:
         nn = _norm_name(r.get("name"))
         if not nn:
             continue
-        own = nn in keys or any(len(k) >= 6 and nn.startswith(k + " ") for k in keys)
-        if not own and nn not in carried:
-            continue
+        names.setdefault(nn, (r.get("name") or "").strip())
+        streams = dates.setdefault(nn, {})
         for stream, raw in (r.get("streams") or {}).items():
             d = _parse(raw)
-            if d is None:
-                continue
-            blocked_from = block_start(d)
-            end = last_valid_day(d)
-            start = _date(end.year, end.month, 1)
-            shown_until = _parse_decl_date(raw) or end
-            if not (start <= today < blocked_from):
-                continue
-            key = (nn, stream)
-            if key in seen:
-                continue
-            seen.add(key)
-            out.append({"name": (r.get("name") or "").strip(), "stream": stream,
-                        "until": shown_until.strftime("%d/%m/%Y"), "_d": end.isoformat()})
-    out.sort(key=lambda x: (x["_d"], x["name"], x["stream"]))
-    for x in out:
-        x.pop("_d")
-    return out
+            if d and (stream not in streams or d > streams[stream][0]):
+                streams[stream] = (d, raw)
+        ref = _norm_name(r.get("referrer"))
+        if ref and ref != "ישיר" and (
+                ref in keys or any(set(ref.split()) <= ws for ws in word_sets)):
+            carried.add(nn)
+        if nn in keys or any(len(k) >= 6 and nn.startswith(k + " ") for k in keys):
+            own.add(nn)
+
+    def rows_of(which):
+        out = []
+        for nn in which:
+            if not dates[nn]:
+                out.append((_date.max, {"name": names[nn], "stream": None,
+                                        "until": None, "state": "none"}))
+            for stream, (d, raw) in dates[nn].items():
+                end = last_valid_day(d)
+                if today >= block_start(d):
+                    state = "expired"
+                elif (end.year, end.month) == (today.year, today.month):
+                    state = "expiring"
+                else:
+                    state = "ok"
+                out.append((end, {"name": names[nn], "stream": stream, "state": state,
+                                  "until": _parse_decl_date(raw).strftime("%d/%m/%Y")}))
+        out.sort(key=lambda x: (x[0], x[1]["name"], x[1]["stream"] or ""))
+        return [x[1] for x in out]
+
+    mine = rows_of(own - carried)
+    return {"table": rows_of(carried),
+            "expired": [x for x in mine if x["state"] == "expired"],
+            "expiring": [x for x in mine if x["state"] == "expiring"]}
 
 
 @ecooil_docs.route("/portal/my-declaration-docs", methods=["GET"])
@@ -1279,9 +1254,8 @@ def my_declaration_docs():
     # את שורות הגיליון ששייכות לחשבון המחובר.
     account_clients = list(Client.query.filter(Client.id.in_(own)).all())
     return jsonify({"declarations": rows, "preview": preview,
-                    "homs_clients": _homs_clients_for_account(account_clients),
-                    # התראת "תוקף מסתיים בקרוב" בדף הראשי (לימור 19/11)
-                    "expiring": _expiring_declarations(account_clients),
+                    # טבלת המוביל + תיבות "פגה" / "מסתיימת בקרוב" (לימור 23/12)
+                    "decl_overview": _declaration_overview(account_clients),
                     # בורר "עבור איזו חברה" בטופס ההצהרה (23/09) — ריק לחברה אחת
                     "companies": _companies_for_user(claims)})
 

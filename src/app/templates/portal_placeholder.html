@@ -32,6 +32,13 @@
     <!-- התראת תוקף (לימור 19/11): הצהרה שתוקפה מסתיים בקרוב — מה-1 בחודש
          שלפני חודש הפקיעה. הנוסח אושר ע"י לימור: מודיע ומבקש לחדש, בלי לפרט
          מה ייחסם ומתי. מוצג רק כשיש כאלה; נעלם לבד כשההצהרה מתחדשת במסד. -->
+    <!-- הצהרות שפגו — ללקוח שאין לו טבלה (ישיר); אצל מוביל הסימון בטבלה (לימור 23/12) -->
+    <div id="expiredBox" style="display:none;margin-top:22px;text-align:right;background:#FDF1F0;border:1.5px solid #E9B9B4;border-radius:12px;padding:14px 16px">
+      <div style="font-family:var(--fh);color:#9E423C;font-size:15px;margin-bottom:8px">⚠ לתשומת לבכם: תוקף הצהרת היצרן פג</div>
+      <div id="expiredList"></div>
+      <div style="font-size:13px;color:#7a3b35;margin:10px 0 8px">יש לחדש את ההצהרה.</div>
+      <a href="/declaration" style="display:inline-block;background:#9E423C;color:#fff;border-radius:9px;padding:9px 16px;font-family:var(--fh);font-size:13.5px;text-decoration:none">📄 לחידוש הצהרת יצרן</a>
+    </div>
     <div id="expiringBox" style="display:none;margin-top:22px;text-align:right;background:#FFF7E8;border:1.5px solid #E8C97A;border-radius:12px;padding:14px 16px">
       <div style="font-family:var(--fh);color:#8a5d00;font-size:15px;margin-bottom:8px">⚠ לתשומת לבכם: תוקף הצהרת היצרן מסתיים בקרוב</div>
       <div id="expiringList"></div>
@@ -64,8 +71,13 @@
          בדף הניהול, בלי תיבה מקיפה — ורק אחריה תיבת ההצהרות שהוסדרו בפורטל -->
     <div id="carrierSummary" style="display:none;margin-top:18px;text-align:right">
       <div style="font-family:var(--fh);color:#2F5F59;font-size:15px;margin-bottom:8px">🏭 מצב ההצהרות של הלקוחות שלכם</div>
+      <!-- שורת סיכום + כפתור חידוש, רק כשיש פגות או מסתיימות (לימור 23/12) -->
+      <div id="carrierAlert" style="display:none;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+        <div id="carrierCounts" style="display:flex;gap:6px;flex-wrap:wrap;font-size:13px"></div>
+        <a href="/declaration" style="display:inline-block;background:#8a5d00;color:#fff;border-radius:9px;padding:8px 14px;font-family:var(--fh);font-size:13px;text-decoration:none">📄 לחידוש הצהרת יצרן</a>
+      </div>
       <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px;background:#fff;border-radius:8px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.07)">
-        <!-- בלי עמודת "מצב" (לימור 03/09): התאריך מספיק, ותזכורות ה-15 לחודש משלימות -->
+        <!-- בלי עמודת "מצב" (לימור 03/09); פגה/מסתיימת — צבע השורה ומילה ליד התאריך (23/12) -->
         <thead><tr>
           <th style="background:#5B9E96;color:#fff;padding:6px 9px;text-align:right">לקוח</th>
           <th style="background:#5B9E96;color:#fff;padding:6px 9px;text-align:right">זרם</th>
@@ -258,40 +270,48 @@
         }).join('');
         document.getElementById('fixDocs').style.display='block';
       }
-      /* טבלת לקוחות החומ"ס של המוביל (לימור 03/09, ההגדרה הסופית): הרשימה
-         מגיעה מגיליון ח.פ.-היתר-תוקף במסד — כל הלקוחות שעמודת "סוג לקוח"
-         שלהם היא המוביל המחובר, עם תאריך התוקף לכל זרם. בלי עמודת מצב —
-         התאריך מספיק, ותזכורות ה-15 לחודש משלימות. */
+      /* מצב ההצהרות מגיליון ח.פ.-היתר-תוקף (לימור 23/12): מוביל — טבלה אחת
+         לפי תאריך התפוגה, פגה באדום בהיר ומסתיימת בצהוב עדין. לקוח ישיר —
+         תיבה אדומה לפגות ומתחתיה תיבה צהובה למסתיימות. */
       (function(){
-        var hc=payload.homs_clients||[];
-        if(!hc.length) return;
-        var ORDER=['מינרלי','אמולסיה','בסיס','חומצה','מי שטיפה','מזוט'];
-        function tr(name,stream,until,first){
-          return '<tr>'+
-            '<td style="padding:5px 9px;border-bottom:1px solid #E4ECEA;font-weight:'+(first?'600':'400')+';color:#2F5F59">'+name+'</td>'+
-            '<td style="padding:5px 9px;border-bottom:1px solid #E4ECEA">'+esc(stream||'')+'</td>'+
-            '<td style="padding:5px 9px;border-bottom:1px solid #E4ECEA;color:#445">'+esc(until||'—')+'</td></tr>';
+        var ov=payload.decl_overview||{};
+        var LOOK={expired:{bg:'#FDECEA',col:'#9E423C',txt:'פג תוקף'},
+                  expiring:{bg:'#FFF6D9',col:'#8a5d00',txt:'מסתיים בקרוב'}};
+        var table=ov.table||[];
+        if(table.length){
+          var n={expired:0,expiring:0};
+          document.getElementById('carrierSummaryRows').innerHTML=table.map(function(x){
+            var L=LOOK[x.state], td='padding:5px 9px;border-bottom:1px solid #E4ECEA;';
+            if(L) n[x.state]++;
+            return '<tr'+(L?' style="background:'+L.bg+'"':'')+'>'+
+              '<td style="'+td+'font-weight:600;color:#2F5F59">'+esc(x.name)+'</td>'+
+              '<td style="'+td+'">'+esc(x.stream||'—')+'</td>'+
+              '<td style="'+td+'color:#445;white-space:nowrap">'+esc(x.until||'—')+
+              (L?'<div style="font-size:11px;font-weight:600;line-height:1.3;color:'+L.col+'">'+L.txt+'</div>':'')+
+              '</td></tr>';
+          }).join('');
+          function chip(k,t){
+            return '<span style="background:'+LOOK[k].bg+';color:'+LOOK[k].col+
+              ';font-weight:600;border-radius:8px;padding:3px 10px">'+t+'</span>';
+          }
+          if(n.expired||n.expiring){
+            document.getElementById('carrierCounts').innerHTML=
+              (n.expired?chip('expired','פג תוקף: '+n.expired):'')+
+              (n.expiring?chip('expiring','מסתיים בקרוב: '+n.expiring):'');
+            document.getElementById('carrierAlert').style.display='flex';
+          }
+          document.getElementById('carrierSummary').style.display='block';
         }
-        var h='';
-        hc.forEach(function(c){
-          var streams=c.streams||{};
-          var labels=ORDER.filter(function(s){ return streams[s]; })
-            .concat(Object.keys(streams).filter(function(s){ return ORDER.indexOf(s)<0; }));
-          if(!labels.length){ h+=tr(esc(c.name),'—','—',true); return; }
-          labels.forEach(function(s,i){ h+=tr(i===0?esc(c.name):'',s,streams[s],i===0); });
-        });
-        document.getElementById('carrierSummaryRows').innerHTML=h;
-        document.getElementById('carrierSummary').style.display='block';
-      })();
-      /* התראת "תוקף מסתיים בקרוב" (לימור 19/11) — שורה לכל לקוח+זרם */
-      (function(){
-        var ex=payload.expiring||[];
-        if(!ex.length) return;
-        document.getElementById('expiringList').innerHTML=ex.map(function(x){
-          return '<div style="font-size:13.5px;color:#4a3a10;padding:4px 0;border-bottom:1px solid #F1DFB0">'+
-            '<b>'+esc(x.name)+'</b> · '+esc(x.stream)+' · בתוקף עד '+esc(x.until)+'</div>';
-        }).join('');
-        document.getElementById('expiringBox').style.display='block';
+        function box(items,id,line,col,word){
+          if(!items||!items.length) return;
+          document.getElementById(id+'List').innerHTML=items.map(function(x){
+            return '<div style="font-size:13.5px;color:'+col+';padding:4px 0;border-bottom:1px solid '+line+'">'+
+              '<b>'+esc(x.name)+'</b> · '+esc(x.stream)+' · '+word+' '+esc(x.until)+'</div>';
+          }).join('');
+          document.getElementById(id+'Box').style.display='block';
+        }
+        box(ov.expired,'expired','#F3D9D5','#5a2a26','היה בתוקף עד');
+        box(ov.expiring,'expiring','#F1DFB0','#4a3a10','בתוקף עד');
       })();
     }catch(e){}
   })();
