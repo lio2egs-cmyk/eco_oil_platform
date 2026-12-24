@@ -20,6 +20,9 @@
   input[type=text],input[type=password],textarea { padding:8px 10px; border:1px solid var(--line);
           border-radius:8px; font-family:inherit; font-size:14px; background:#fff; width:100%; }
   textarea { min-height:64px; resize:vertical; }
+  .alias-edit { margin-top:10px; padding:10px; border:1px solid var(--line); border-radius:8px; background:#F7FAF9; }
+  .alias-edit textarea { width:100%; }
+  .alias-list div { padding-inline-start:10px; }
   .btn { display:inline-block; background:var(--green); color:#fff; border:none; cursor:pointer;
          padding:7px 16px; border-radius:8px; font-size:13.5px; font-family:inherit; }
   .btn:hover { background:var(--dark); }
@@ -927,7 +930,7 @@ function render(){
     var shared=USERS.filter(function(u){ return u.client_id!==c.id && (u.extra_client_ids||[]).indexOf(c.id)>=0; });
     if(q && c.name.indexOf(q)<0 && !users.concat(shared).some(function(u){ return u.email.indexOf(q)>=0 || (u.contact_name||'').indexOf(q)>=0; })) return;
     shown++;
-    var aliases=(c.billing_aliases||'').split('\n').map(function(a){return a.trim();}).filter(Boolean);
+    var aliases=parseAliases(c.billing_aliases);
     var rows=users.map(function(u){
       var rem=u.weekly_reminder;
       var declOnly=(u.role==='eco_oil_declaration_only');
@@ -957,13 +960,15 @@ function render(){
           fmtDT(c.docs_blocked_at)+(c.docs_blocked_by?' על ידי '+esc(c.docs_blocked_by):'')+
           '<br>סיבה: '+esc(c.docs_blocked_reason||'')+
           '<br><span class="muted">ההצהרות ומסמכי ההסכמה נשארו פתוחים ללקוח.</span></div>':'')+
-       '<div class="meta">מס׳ חברה: '+c.id+(aliases.length?' · כתיבים: '+esc(aliases.join(' | ')):'')+
+       '<div class="meta">מס׳ חברה: '+c.id+
          (c.file_short_name?' · שם בקבצים: <b>'+esc(c.file_short_name)+'</b>':'')+
          (c.client_type==='indirect'
            ?' · מוביל אחראי: '+(function(){ var p=CLIENTS.find(function(x){return x.id===c.parent_client_id;});
               return p?('<b>'+esc(p.name)+'</b>'):'<span class="warn">לא הוגדר — המוביל לא יעודכן אוטומטית</span>'; })()+
             ' <span id="par-'+c.id+'"><button class="btn btn-soft" style="padding:2px 8px;font-size:12px" onclick="editParent('+c.id+')">'+(c.parent_client_id?'שני':'קבעי')+'</button></span>'
            :'')+'</div>'+
+       (aliases.length?'<div class="meta alias-list">צורות כתיב נוספות:'+
+          aliases.map(function(a){ return '<div>• '+esc(a)+'</div>'; }).join('')+'</div>':'')+
        (users.length?
          '<table><tr><th>מייל</th><th>כניסה אחרונה</th><th>תזכורת חמישי</th><th></th></tr>'+rows+'</table>':
          (shared.length?'':'<div class="muted">אין עדיין משתמשים לחברה זו.</div>'))+
@@ -992,7 +997,7 @@ function render(){
              'onclick="toggleDocsBlock('+c.id+',\''+jsq(c.name)+'\',0)">🔓 שחררי מסמכים</button>'
            :'<button class="btn btn-danger" title="חוסם אישורי פריקה וטופסי מלווה לחברה כולה — הקיימים וכל מה שייכנס בעתיד. ההצהרות וההסכמות נשארות פתוחות" '+
              'onclick="toggleDocsBlock('+c.id+',\''+jsq(c.name)+'\',1)">⛔ חסמי מסמכים</button>')+
-       '</div></div>';
+       '</div><div id="al-'+c.id+'"></div></div>';
   });
   document.getElementById('stats').textContent=
     (q?shown+' מתוך '+CLIENTS.length+' חברות':CLIENTS.length+' חברות')+
@@ -1022,7 +1027,7 @@ async function lazyCount(cid){
 
 async function checkNew(){
   var name=document.getElementById('newName').value.trim();
-  var aliases=document.getElementById('newAliases').value.split('\n').map(function(a){return a.trim();}).filter(Boolean);
+  var aliases=parseAliases(document.getElementById('newAliases').value);
   if(!name){ toast('מלאי קודם את שם החברה'); return; }
   var out=document.getElementById('newCheck'); out.innerHTML='בודקת…';
   var h='';
@@ -1122,7 +1127,7 @@ async function createClient(){
   /* מהלך אחד ורציף (לימור 19/08): חברה + נציגים + הזמנות בלחיצה אחת,
      ובסיום כרטיס החברה נפתח מולה במקום להיסגר ולהעלם */
   var name=document.getElementById('newName').value.trim();
-  var aliases=document.getElementById('newAliases').value.split('\n').map(function(a){return a.trim();}).filter(Boolean);
+  var aliases=parseAliases(document.getElementById('newAliases').value);
   var ctype=document.getElementById('newType').value;
   if(!name){ toast('מלאי את שם החברה'); return; }
   if(CLIENTS.some(function(c){ return c.name===name; })){ toast('חברה בשם הזה כבר קיימת'); return; }
@@ -1280,12 +1285,38 @@ async function sendLink(email){
   else toast('השליחה לא הצליחה, נסי שוב עוד רגע');
 }
 
-async function editAliases(cid){
+/* צורות כתיב — דרך עריכה אחת בכל המסך (לימור 24/12/2026, כרטיס O.P.C):
+   תיבה, שורה לכל צורה — בדיוק כמו בהקמת חברה. עד אז העריכה נפתחה בחלון
+   קופץ שביקש הפרדה ב-| בעוד טופס ההקמה ביקש שורות, וקו שהוקלד בהקמה נשמר
+   כחלק מהשם. parseAliases משותף לשני המקומות; | שהוקלד מפריד גם הוא ולעולם
+   לא נשמר בתוך שם; כפילויות יורדות. */
+function parseAliases(v){
+  var seen={}, out=[];
+  String(v||'').split(/[\n|]/).forEach(function(a){
+    a=a.trim();
+    if(a && !seen[a]){ seen[a]=1; out.push(a); }
+  });
+  return out;
+}
+function editAliases(cid){
   var c=CLIENTS.find(function(x){ return x.id===cid; });
-  var cur=c.billing_aliases||'';
-  var v=prompt('צורות כתיב נוספות ל"'+c.name+'" (הפרידי ב-|):',cur.split('\n').filter(Boolean).join(' | '));
-  if(v===null) return;
-  var aliases=v.split('|').map(function(a){ return a.trim(); }).filter(Boolean);
+  var box=document.getElementById('al-'+cid);
+  if(!c||!box) return;
+  if(box.innerHTML){ box.innerHTML=''; return; }   /* לחיצה שנייה סוגרת */
+  box.innerHTML='<div class="alias-edit">'+
+    '<div class="muted" style="margin-bottom:6px">צורות כתיב נוספות ל<b>'+esc(c.name)+'</b> — שורה לכל צורה</div>'+
+    '<div class="row"><textarea id="alt-'+cid+'" rows="'+Math.max(4,parseAliases(c.billing_aliases).length+2)+'" '+
+      'placeholder="צורות כתיב נוספות (שמות קודמים, אתרים, וריאציות) — שורה לכל צורה. אפשר להשאיר ריק."></textarea></div>'+
+    '<div class="row"><button class="btn" onclick="saveAliases('+cid+')">שמירה</button>'+
+      '<button class="btn btn-soft" onclick="editAliases('+cid+')">ביטול</button></div></div>';
+  var ta=document.getElementById('alt-'+cid);
+  ta.value=parseAliases(c.billing_aliases).join('\n');
+  ta.focus();
+}
+async function saveAliases(cid){
+  var ta=document.getElementById('alt-'+cid);
+  if(!ta) return;
+  var aliases=parseAliases(ta.value);
   var r=await api('/clients/'+cid,{method:'PUT',body:JSON.stringify({billing_aliases:aliases.join('\n')||null})});
   if(!r||!r.ok){ toast('שגיאה בעדכון'); return; }
   COUNTS[cid]=null;

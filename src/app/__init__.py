@@ -124,6 +124,17 @@ def create_app():
         except Exception:
             db.session.rollback()
 
+        # צורות כתיב שנשמרו עם קו (|) בתוך השם מתפצלות לשורות (לימור
+        # 24/12/2026) — חוזר על עצמו בלי נזק: אחרי הפיצול אין מה לתקן.
+        try:
+            from .db import Client as _Client
+            for _c in _Client.query.filter(_Client.division == "eco_oil",
+                                            _Client.billing_aliases.like("%|%")).all():
+                _c.billing_aliases = _Client.clean_aliases(_c.billing_aliases)
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+
         # Migrate: add email + last_login_at to users
         for stmt in (
             "ALTER TABLE users ADD COLUMN email VARCHAR(200)",

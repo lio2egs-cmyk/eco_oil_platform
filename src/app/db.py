@@ -38,6 +38,18 @@ class Client(db.Model):
 
     sub_clients = db.relationship("Client", backref=db.backref("parent_client", remote_side="Client.id"), lazy="dynamic")
 
+    @staticmethod
+    def clean_aliases(value):
+        """צורות כתיב: שורה לכל צורה. קו (|) שהוקלד מפריד גם הוא ולעולם לא
+        נשמר בתוך שם (לימור 24/12/2026: בשבע חברות נשמר 'א| ב| ג' כשם אחד
+        שלא תאם לשום שורה). רווחים וכפילויות יורדים; ריק = None."""
+        out = []
+        for part in str(value or "").replace("|", "\n").splitlines():
+            part = part.strip()
+            if part and part not in out:
+                out.append(part)
+        return "\n".join(out) or None
+
     def billed_names(self):
         names = [self.name]
         for line in (self.billing_aliases or "").splitlines():

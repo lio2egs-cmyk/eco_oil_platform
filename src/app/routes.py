@@ -32,7 +32,7 @@ def create_client():
         name=data["name"],
         division=data["division"],
         client_type=data.get("client_type"),
-        billing_aliases=data.get("billing_aliases"),
+        billing_aliases=Client.clean_aliases(data.get("billing_aliases")),
         # המוביל האחראי של יצרן עקיף (לימור 13/08) — הקשר מהחלטת יסוד 4
         parent_client_id=data.get("parent_client_id") or None,
     )
@@ -55,6 +55,8 @@ def update_client(client_id):
                   "file_short_name"):
         if field in data:
             setattr(client, field, data[field])
+    if "billing_aliases" in data:
+        client.billing_aliases = Client.clean_aliases(data["billing_aliases"])
     if "parent_client_id" in data:
         # מוביל אחראי (13/08): ריק = ניתוק; אחרת חייב להיות חברה קיימת ושונה
         pid = data.get("parent_client_id") or None
