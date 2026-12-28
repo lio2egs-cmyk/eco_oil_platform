@@ -122,6 +122,29 @@
       if(br) br.style.display='none';
     }
   }catch(e){}
+  /* חידוש כניסה שקט (28/12, מקרה אמרז): הכניסה תקפה שעה. לקוחה מורידה את
+     המסמך, מדפיסה, מחתימה וסורקת — וחוזרת לאותו עמוד אחרי יותר משעה. בלי
+     החידוש הזה ההעלאה נכשלה ב"שגיאה בהעלאת הקובץ" בלי הסבר. כמו בשאר המסכים:
+     401 → מחדשים בעזרת אסימון החודש ומנסים שוב; אין חידוש → null. */
+  async function authFetch(url, opts){
+    function withTok(){
+      var o=Object.assign({}, opts||{});
+      o.headers=Object.assign({}, o.headers||{}, {'Authorization':'Bearer '+localStorage.getItem('eco_access_token')});
+      return o;
+    }
+    var r=await fetch(url, withTok());
+    if(r.status===401||r.status===422){
+      var rt=localStorage.getItem('eco_refresh_token');
+      if(!rt) return null;
+      var rr=await fetch('/auth/refresh',{method:'POST',headers:{'Authorization':'Bearer '+rt}});
+      if(!rr.ok) return null;
+      var rd=await rr.json();
+      localStorage.setItem('eco_access_token', rd.access_token||'');
+      r=await fetch(url, withTok());
+      if(r.status===401) return null;
+    }
+    return r;
+  }
   var PREVIEW=null;   /* תצוגת מנהלת — עמוד הלקוח (17/08) */
   function esc0(s){ return (s==null?'':String(s)).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
   /* מסמכים שלימור שחררה לחתימה — מוצג רק כשיש */
@@ -131,8 +154,8 @@
     try{
       /* ?client_id= — תצוגת מנהלת של עמוד הלקוח (17/08) */
       var PCID=new URLSearchParams(location.search).get('client_id');
-      var r=await fetch('/eco-oil/portal/my-declaration-docs'+(PCID?'?client_id='+encodeURIComponent(PCID):''),
-        {headers:{'Authorization':'Bearer '+localStorage.getItem('eco_access_token')}});
+      var r=await authFetch('/eco-oil/portal/my-declaration-docs'+(PCID?'?client_id='+encodeURIComponent(PCID):''));
+      if(r===null){ location.href='/login'; return; }
       if(!r.ok) return;
       var payload=await r.json();
       var ds=payload.declarations||[];
@@ -352,25 +375,29 @@
       if(!inp.files.length) return;
       var fd=new FormData(); fd.append('scan',inp.files[0]);
       try{
-        var r=await fetch('/eco-oil/portal/my-declaration-docs/'+id+'/signed-scan',
-          {method:'POST',body:fd,
-           headers:{'Authorization':'Bearer '+localStorage.getItem('eco_access_token')}});
+        var r=await authFetch('/eco-oil/portal/my-declaration-docs/'+id+'/signed-scan',
+          {method:'POST',body:fd});
+        if(r===null){
+          alert('פג תוקף הכניסה לפורטל.\nנעביר אתכם למסך הכניסה — אחרי הכניסה העלו את המסמך שוב.');
+          location.href='/login';
+          return;
+        }
         if(!r.ok){
           var e={}; try{ e=await r.json(); }catch(_){}
-          alert(e.error||'שגיאה בהעלאת הקובץ — נסו שוב');
+          alert(e.error||('המסמך לא נקלט (תקלה '+r.status+').\nנסו שוב, ואם זה חוזר — שלחו לנו את המסמך במייל ונצרף אותו עבורכם.'));
           return;
         }
         alert('המסמך החתום התקבל בהצלחה ✓\nאקו-אויל תבדוק ותאשר סופית.');
         location.reload();
-      }catch(e){ alert('שגיאה בהעלאת הקובץ — נסו שוב'); }
+      }catch(e){ alert('המסמך לא הגיע אלינו — נראה שהחיבור לאינטרנט נקטע או נחסם.\nנסו שוב, ואם זה חוזר — שלחו לנו את המסמך במייל ונצרף אותו עבורכם.'); }
     };
     inp.click();
   }
   async function viewMyScan(id){
     if(PREVIEW){ alert('תצוגת מנהלת — לצפייה במסמך החתום השתמשי ב"📎 המסמך החתום" במסך הניהול.'); return; }
     try{
-      var r=await fetch('/eco-oil/portal/my-declaration-docs/'+id+'/signed-scan',
-        {headers:{'Authorization':'Bearer '+localStorage.getItem('eco_access_token')}});
+      var r=await authFetch('/eco-oil/portal/my-declaration-docs/'+id+'/signed-scan');
+      if(r===null){ location.href='/login'; return; }
       if(!r.ok) return;
       window.open(URL.createObjectURL(await r.blob()),'_blank');
     }catch(e){}
