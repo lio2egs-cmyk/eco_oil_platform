@@ -410,6 +410,11 @@ def _account_forms(d):
     return {_norm(x) for x in forms if x}
 
 
+# ערכי "סוג לקוח" שכבר כתובים בגיליון המסכם: מנורמל -> הכתיב כפי שהוא בקובץ.
+# נטען בתחילת כל סבב (run).
+_KNOWN_CLIENT_TYPES = {}
+
+
 def plan_client_type(d):
     """עמודת "סוג לקוח" לשורת לקוח חדשה — בלי ניחושים:
     ישיר כשהחשבון הוא היצרן עצמו — גם כשההצהרה נכתבה באחת מצורות הכתיב
@@ -418,6 +423,15 @@ def plan_client_type(d):
     שם המוביל כשהמוביל מילא עבור לקוחו;
     ריק + הערה כשהיצרן העקיף הגיש בעצמו (המוביל לא ידוע למערכת)."""
     if d.get("account_type") == "indirect":
+        # המוביל האחראי שלימור קבעה בכרטיס החברה בפורטל (28/12, מקרה אמרז) —
+        # בכתיב שכבר קיים בעמודת "סוג לקוח" במסד אם יש כזה, אחרת שם הכרטיס.
+        carrier = (d.get("responsible_carrier") or "").strip()
+        if carrier:
+            for form in [carrier] + list(d.get("responsible_carrier_aliases") or []):
+                known = _KNOWN_CLIENT_TYPES.get(_norm(form))
+                if known:
+                    return known, None
+            return carrier, None
         return "", (f'גיליון "{SUMMARY_SHEET}": פתחתי שורה חדשה ללקוח, וחסר בה '
                     '"סוג לקוח" (המוביל שהביא אותו). מה לעשות: מלאי את התא.')
     if _norm(d.get("producer_name")) in _account_forms(d):
@@ -515,6 +529,11 @@ def run(api_base, masad_path, dry_run=False):
         _sum_rows_ix = _rows_index(_sum_grid)
         _sum_col_a = {i + 2: str(r[0]).strip() if r[0] else ""
                       for i, r in enumerate(_sum_grid)}
+
+        _KNOWN_CLIENT_TYPES.clear()
+        for _v in _sum_col_a.values():
+            if _v and _norm(_v) != _norm("ישיר"):
+                _KNOWN_CLIENT_TYPES.setdefault(_norm(_v), _v)
 
         def _curated_referrer(d):
             """עמודת "סוג לקוח" מהגיליון המסכם עבור היצרן — או ריק."""

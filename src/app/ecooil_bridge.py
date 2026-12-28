@@ -431,11 +431,22 @@ def masad_feed_pending():
              .limit(50).all())
     clients = {c.id: c for c in Client.query.filter(
         Client.id.in_({d.client_id for d in decls})).all()} if decls else {}
+    # המוביל האחראי שנקבע בכרטיס החברה (לימור 28/12, מקרה אמרז): ליצרן עקיף
+    # זה ה"מטעם" / "סוג לקוח" במסד. עד היום ההזנה לא קיבלה אותו, ולכן שאלה
+    # את לימור במייל על מה שכבר קבעה במסך.
+    _pids = {c.parent_client_id for c in clients.values() if c.parent_client_id}
+    parents = {p.id: p for p in Client.query.filter(
+        Client.id.in_(_pids)).all()} if _pids else {}
 
     def row(d):
         c = clients.get(d.client_id)
+        par = parents.get(c.parent_client_id) if c else None
         return {
             "id": d.id,
+            "responsible_carrier": par.name if par else None,
+            "responsible_carrier_aliases": (
+                [a.strip() for a in (par.billing_aliases or "").splitlines()
+                 if a.strip()] if par else []),
             "log_pending": d.masad_log_at is None,
             "summary_pending": d.masad_summary_at is None,
             "approved_at": d.approved_at.isoformat() if d.approved_at else None,
