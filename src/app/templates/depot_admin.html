@@ -38,6 +38,18 @@
           padding:2px 9px; font-size:12px; margin-inline-start:6px; }
   .toast { position:fixed; bottom:18px; right:18px; background:var(--dark); color:#fff;
            padding:10px 18px; border-radius:10px; font-size:14px; display:none; z-index:9; }
+  /* סרגל קבוע + לשוניות (לימור 30/12/2026): החיפוש תמיד מול העיניים, כל נושא בלשונית קבועה */
+  .topbar { position:sticky; top:0; z-index:5; background:var(--bg); padding:10px 0 10px;
+            margin-bottom:12px; border-bottom:1px solid var(--line); }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
+  .tab { background:#fff; border:1px solid var(--line); color:var(--dark); padding:7px 14px;
+         border-radius:8px; cursor:pointer; font-size:14px; font-family:inherit; }
+  .tab:hover { background:#EDF3F2; }
+  .tab.on { background:var(--green); color:#fff; border-color:var(--green); font-weight:bold; }
+  .tab .n { display:inline-block; background:#EDF3F2; color:var(--dark); border-radius:9px;
+            padding:0 7px; font-size:12px; margin-inline-start:5px; font-weight:bold; }
+  .tab .n.err { background:#C0564F; color:#fff; }
+  .tab-off { display:none !important; }
   #login { max-width:460px; margin:60px auto; }
   .hidden { display:none; }
 </style>
@@ -66,7 +78,27 @@
      סדר הכרטיסים (לימור 24/08): ההגשות ראשונות — זו העבודה היומיומית של יעל;
      רשימת החברות סגורה מאחורי החיפוש (כמו באויל, הכרעת 17/08). -->
 <div class="wrap hidden" id="app">
-  <div class="card">
+  <!-- הסרגל הקבוע (לימור 30/12/2026): חיפוש חברה בלי גלילה; "רענון נתונים" משאיר במקום,
+       "דף ראשי" מאפס את התצוגה. הלשונית, החיפוש והכרטיס הפתוח נשמרים גם ברענון של הדפדפן. -->
+  <div class="topbar">
+    <div class="row" style="margin-bottom:0">
+      <input type="text" id="q" placeholder="🔍 חיפוש חברה או מייל" style="max-width:340px" oninput="onSearch()">
+      <button class="btn" title="מביא נתונים עדכניים מהשרת ומשאיר אתכם באותה לשונית, באותה חברה ובאותו מקום" onclick="refreshData()">🔄 רענון נתונים</button>
+      <button class="btn btn-soft" title="מאפס את התצוגה: חוזר ללשונית הראשונה, מנקה את החיפוש וסוגר כרטיסים פתוחים" onclick="goHome()">🏠 דף ראשי</button>
+      <span class="muted" id="refreshedAt"></span>
+    </div>
+    <div class="tabs" id="tabs">
+      <button class="tab" data-t="pa" onclick="setTab('pa',true)">🚛 בקשות מקדימות<span class="n tab-off" id="tn-pa"></span></button>
+      <button class="tab" data-t="rr" onclick="setTab('rr',true)">🚚 שחרורים<span class="n tab-off" id="tn-rr"></span></button>
+      <button class="tab" data-t="am" onclick="setTab('am',true)">✎ תיקוני פרטים<span class="n tab-off" id="tn-am"></span></button>
+      <button class="tab" data-t="fg" onclick="setTab('fg',true)">⚑ נכסים זרים<span class="n tab-off" id="tn-fg"></span></button>
+      <button class="tab" data-t="co" onclick="setTab('co',true)">🏢 חברות</button>
+      <button class="tab" data-t="ce" onclick="setTab('ce',true)">📄 תעודות<span class="n tab-off" id="tn-ce"></span></button>
+      <button class="tab" data-t="st" onclick="setTab('st',true)">👥 צוות ויומן</button>
+    </div>
+  </div>
+
+  <div class="card" data-tab="pa">
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
       <h3 style="margin:0">🚛 טופס בקשה מקדים <span class="pill" id="paCount"></span></h3>
       <!-- הכפתור מאוזן, בצד שמאל, בקו הכותרת (לימור 24/08 — לא אנכי בקצה הדף) -->
@@ -76,21 +108,21 @@
     <div id="paList" class="muted" style="overflow-x:auto">טוען…</div>
   </div>
 
-  <div class="card">
+  <div class="card" data-tab="rr">
     <h3>🚚 בקשות שחרור וביטול מהפורטל <span class="pill" id="rrCount"></span></h3>
     <div id="rrList" class="muted" style="overflow-x:auto">טוען…</div>
   </div>
 
   <!-- תיקון פרטים אחרי שליחה (לימור 06/10/2026): מרכז רווח / מוביל שהלקוח תיקן בפורטל.
        הגשר כותב לשורה הקיימת בקובץ (הפורטל דורס); כאן רואים מה תוקן ומה נדחה. -->
-  <div class="card">
+  <div class="card" data-tab="am">
     <h3>✎ תיקוני פרטים מהפורטל <span class="pill" id="amCount"></span></h3>
     <div id="amList" class="muted" style="overflow-x:auto">טוען…</div>
   </div>
 
   <!-- נכסים / פעילויות זרים במגרש (לימור 13/12/2026, מקרה SVSU2400120): נכס שנמצא במגרש
        ואינו חלק מהדיפו. הטאבלט מסמן אותו, והגשר רושם נוכחות בלי לגעת בקובץ החי. -->
-  <div class="card">
+  <div class="card" data-tab="fg">
     <h3>⚑ נכסים / פעילויות זרים במגרש <span class="pill" id="fgCount"></span></h3>
     <p class="muted" style="margin-bottom:10px">נכס שנמצא פיזית במגרש ואינו חלק מהדיפו (פיילוט, בדיקה וכד'). בטאבלט הוא מופיע עם הסימון ⚑,
       ודיווחים עליו נרשמים כאן כנוכחות. הם לא נכנסים לקובץ החי (EcoDepot.xlsx), לחיוב או לפורטל הלקוח.</p>
@@ -106,7 +138,7 @@
     <div id="fgList" class="muted" style="overflow-x:auto">טוען…</div>
   </div>
 
-  <div class="card hidden" id="newCard">
+  <div class="card hidden" id="newCard" data-tab="co">
     <h3>הקמת חברת דיפו חדשה</h3>
     <div class="row"><input type="text" id="newName" placeholder="שם החברה — כפי שמופיע בעמודת גורם מחוייב בקובץ"></div>
     <div class="row"><textarea id="newAliases" placeholder="צורות כתיב נוספות — שורה לכל צורה. אפשר להשאיר ריק."></textarea></div>
@@ -119,9 +151,9 @@
     </div>
   </div>
 
-  <div class="card">
+  <div class="card" data-tab="co">
     <div class="row">
-      <input type="text" id="q" placeholder="חיפוש חברה או מייל" style="max-width:360px" oninput="render()">
+      <h3 style="margin:0">🏢 חברות</h3>
       <button class="btn btn-soft" onclick="toggleShowAll()" id="showAllBtn">הצגת כל החברות</button>
       <span class="muted" id="stats"></span>
       <button class="btn btn-soft" style="margin-inline-start:auto" onclick="toggleNewCard()">+ הקמת חברה חדשה</button>
@@ -129,12 +161,12 @@
     <div id="list"></div>
   </div>
 
-  <div class="card">
+  <div class="card" data-tab="ce">
     <h3>📄 תעודות שטיפה בפורטל <span class="pill" id="certsCount"></span></h3>
     <div id="certsList" class="muted" style="overflow-x:auto">טוען…</div>
   </div>
 
-  <div class="card hidden" id="staffCard">
+  <div class="card hidden" id="staffCard" data-tab="st">
     <h3>צוות המסך <span class="muted" style="font-weight:normal">(ניהול הצוות — רק בכניסת המנהלת הראשית)</span></h3>
     <div id="staffList"></div>
     <div class="row" style="margin-top:8px">
@@ -159,7 +191,7 @@
     </div>
   </div>
 
-  <div class="card">
+  <div class="card" data-tab="st">
     <h3>יומן פעולות <span class="pill" id="actCount"></span></h3>
     <div id="actions" class="muted">טוען…</div>
   </div>
@@ -248,15 +280,19 @@ async function toggleMovementMail(cid,name,on){
 
 /* חיבור API ללקוח (לימור+יואב 22/10): המפתח המלא מוצג פעם אחת בלבד בהנפקה —
    בשרת נשמרת רק טביעת אצבע. מוסרים אותו בטלפון, לא במייל. */
+/* כרטיס ה-API נשאר פתוח אחרי רענון (לימור 30/12, חיבור טנקו): זוכרים אילו כרטיסים פתוחים
+   ואת התוכן האחרון שלהם, כי render() בונה את רשימת החברות מחדש. */
+var API_OPEN={}, API_HTML={};
 async function toggleApiKeys(cid,name){
   var box=document.getElementById('apikeys-'+cid);
-  if(box.innerHTML){ box.innerHTML=''; return; }
+  if(API_OPEN[cid]){ delete API_OPEN[cid]; delete API_HTML[cid]; box.innerHTML=''; saveView(); return; }
+  API_OPEN[cid]=name; saveView();
   await renderApiKeys(cid,name);
 }
 async function renderApiKeys(cid,name){
-  var box=document.getElementById('apikeys-'+cid);
   var r=await api('/depot/admin/clients/'+cid+'/api-keys');
-  if(!r||!r.ok){ box.innerHTML='<div class="muted">טעינת המפתחות נכשלה</div>'; return; }
+  var box=document.getElementById('apikeys-'+cid);
+  if(!r||!r.ok){ if(box) box.innerHTML='<div class="muted">טעינת המפתחות נכשלה</div>'; return; }
   var d=await r.json();
   var h='<div style="margin-top:8px;border-top:1px solid #ddd;padding-top:6px"><b style="font-size:13px">🔑 חיבור API — '+esc(name)+'</b>';
   if(d.keys.length){
@@ -285,7 +321,9 @@ async function renderApiKeys(cid,name){
     });
     h+='</table></div>';
   }
-  box.innerHTML=h+'</div>';
+  API_HTML[cid]=h+'</div>';
+  box=document.getElementById('apikeys-'+cid);
+  if(box) box.innerHTML=API_HTML[cid];
 }
 async function createKey(cid,name){
   var label=prompt('תיאור המפתח ל-'+name+' (למשל: פריוריטי — ניר):','');
@@ -368,20 +406,80 @@ async function boot(){
   if(mi.role!=='admin'&&mi.role!=='depot_admin'){ showLogin(); return; }
   document.getElementById('login').classList.add('hidden');
   document.getElementById('app').classList.remove('hidden');
+  var v=restoreView();
+  await reload();
+  if(v&&v.y) window.scrollTo(0,v.y);
+  window.addEventListener('scroll',function(){
+    clearTimeout(window._svh); window._svh=setTimeout(saveView,250); });
+}
+
+/* ── לשוניות + זיכרון תצוגה (לימור 30/12/2026) ──
+   התצוגה (לשונית, חיפוש, רשימה פתוחה, כרטיסי API פתוחים, מקום הגלילה) נשמרת בלשונית
+   הדפדפן, כך שגם F5 מחזיר לאותו מקום. "דף ראשי" מאפס אותה. */
+var VIEW_KEY='depot_admin_view', TAB='pa';
+function saveView(){
+  try{ sessionStorage.setItem(VIEW_KEY,JSON.stringify({tab:TAB,q:document.getElementById('q').value,
+    all:SHOW_ALL,api:API_OPEN,y:window.scrollY})); }catch(_){ }
+}
+function restoreView(){
+  var v=null; try{ v=JSON.parse(sessionStorage.getItem(VIEW_KEY)||'null'); }catch(_){ }
+  if(v){
+    document.getElementById('q').value=v.q||'';
+    SHOW_ALL=!!v.all; API_OPEN=v.api||{};
+    document.getElementById('showAllBtn').textContent=SHOW_ALL?'סגירת הרשימה':'הצגת כל החברות';
+  }
+  setTab((v&&v.tab)||'pa');
+  return v;
+}
+function setTab(t,toTop){
+  if(!document.querySelector('.tab[data-t="'+t+'"]')) t='pa';
+  TAB=t;
+  document.querySelectorAll('.tab').forEach(function(b){ b.classList.toggle('on',b.getAttribute('data-t')===t); });
+  document.querySelectorAll('[data-tab]').forEach(function(c){ c.classList.toggle('tab-off',c.getAttribute('data-tab')!==t); });
+  if(toTop) window.scrollTo(0,0);
+  saveView();
+}
+/* המספר שעל הלשונית = כמה מחכים לטיפול; אדום = יש תקלה/דחייה שדורשת עין */
+function tabCount(t,n,err){
+  var el=document.getElementById('tn-'+t); if(!el) return;
+  el.textContent=n||''; el.classList.toggle('tab-off',!n); el.classList.toggle('err',!!err);
+  el.title=err?'כולל פריטים בתקלה':'מחכים לטיפול';
+}
+function waitingCount(rows){
+  var w=0,e=0; (rows||[]).forEach(function(q){
+    if(q.status==='pending'||q.status==='fetched') w++; else if(q.status==='error') e++; });
+  return {n:w+e,err:e>0};
+}
+function onSearch(){
+  if(TAB!=='co') setTab('co',true);
+  render(); saveView();
+}
+async function refreshData(){
+  var ok=await reload();
+  if(ok===false){ toast('הרענון נכשל — בדקו את החיבור ונסו שוב'); return; }
+  toast('הנתונים עודכנו ✓');
+}
+async function goHome(){
+  document.getElementById('q').value='';
+  SHOW_ALL=false; document.getElementById('showAllBtn').textContent='הצגת כל החברות';
+  API_OPEN={}; API_HTML={}; FG_OPEN={};
+  document.getElementById('newCard').classList.add('hidden');
+  setTab('pa',true);
   await reload();
 }
 
 async function reload(){
   var r=await api('/depot/admin/overview');
-  if(!r||!r.ok){ document.getElementById('list').textContent='שגיאה בטעינה'; return; }
+  if(!r||!r.ok){ document.getElementById('list').textContent='שגיאה בטעינה'; return false; }
   DATA=await r.json();
   document.getElementById('who').textContent='מחוברים כ: '+DATA.me;
   render(); renderStaff(); renderActions();
-  loadPrearrivals();
-  loadReleaseRequests();
-  loadAmendments();
-  loadCerts();
-  loadForeign();
+  var jobs=[loadPrearrivals(),loadReleaseRequests(),loadAmendments(),loadCerts(),loadForeign()];
+  Object.keys(API_OPEN).forEach(function(cid){ jobs.push(renderApiKeys(cid,API_OPEN[cid])); });
+  await Promise.all(jobs);
+  var d=new Date();
+  document.getElementById('refreshedAt').textContent='עודכן '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
+  return true;
 }
 
 /* ── נכסים / פעילויות זרים במגרש (13/12/2026) ── */
@@ -411,6 +509,7 @@ function fgLast(a){
 function renderForeign(){
   var act=FG_ROWS.filter(function(a){return !a.ended_at;}), old=FG_ROWS.filter(function(a){return a.ended_at;});
   document.getElementById('fgCount').textContent=act.length?(act.length+' במגרש'):'';
+  tabCount('fg',act.length,false);
   var h='';
   if(!act.length) h+='<div class="muted">אין כרגע נכסים זרים ברשימה.</div>';
   else {
@@ -503,6 +602,7 @@ async function loadReleaseRequests(){
   if(!r||!r.ok){ document.getElementById('rrList').textContent='שגיאה בטעינת הבקשות'; return; }
   var d=await r.json(); var reqs=d.requests||[];
   document.getElementById('rrCount').textContent=reqs.length?(''+reqs.length+' בקשות'):'';
+  var wr=waitingCount(reqs); tabCount('rr',wr.n,wr.err);
   if(!reqs.length){ document.getElementById('rrList').textContent='עוד לא הוגשו בקשות שחרור מהפורטל.'; return; }
   var h='<table><tr><th>מתי</th><th>לקוח</th><th>מכל</th><th>בקשה</th><th>תאריך איסוף</th><th>מוביל</th><th>הערות הלקוח</th><th>מצב</th></tr>';
   reqs.forEach(function(q){
@@ -522,6 +622,7 @@ async function loadAmendments(){
   if(!r||!r.ok){ document.getElementById('amList').textContent='שגיאה בטעינת התיקונים'; return; }
   var d=await r.json(); var rows=d.amendments||[];
   document.getElementById('amCount').textContent=rows.length?(''+rows.length+' תיקונים'):'';
+  var wa=waitingCount(rows); tabCount('am',wa.n,wa.err);
   if(!rows.length){ document.getElementById('amList').textContent='עוד לא תוקנו פרטים מהפורטל.'; return; }
   var h='<table><tr><th>מתי</th><th>לקוח</th><th>מכל</th><th>איפה</th><th>מה תוקן</th><th>היה</th><th>חדש</th><th>מצב</th></tr>';
   rows.forEach(function(q){
@@ -542,6 +643,7 @@ async function loadCerts(){
   var rows=d.folders||[];
   document.getElementById('certsCount').textContent=d.total?
     (d.total+' תעודות'+(d.unrecognized?' · '+d.unrecognized+' תיקיות לא מזוהות':'')):'';
+  tabCount('ce',d.unrecognized||0,!!d.unrecognized);
   if(!rows.length){
     document.getElementById('certsList').innerHTML='<span class="muted">עוד לא הועלו תעודות שטיפה מהשרת. ההעלאה מתבצעת אוטומטית בסבב השעתי.</span>';
     return;
@@ -589,6 +691,7 @@ function newFromFolder(i){
      הרשמי של החברה, החיבור לתיקייה נשמר */
   document.getElementById('newName').value=folder;
   document.getElementById('newAliases').value=folder;
+  setTab('co');
   document.getElementById('newCard').classList.remove('hidden');
   document.getElementById('newCard').scrollIntoView({behavior:'smooth'});
   document.getElementById('newName').focus();
@@ -609,6 +712,7 @@ function renderPrearrivals(d){
   render();       /* רענון כרטיסי החברות עם ההגשות של כל לקוח */
   var c=d.counts||{};
   var open=(c.pending||0)+(c.fetched||0);
+  tabCount('pa',open+(c.error||0),(c.error||0)>0);
   document.getElementById('paCount').textContent=rows.length?
     (rows.length+' הגשות'+(open?' · '+open+' בקליטה':'')+((c.error||0)?' · '+c.error+' בתקלה':'')):'';
   if(!rows.length){
@@ -651,7 +755,7 @@ var SHOW_ALL=false;
 function toggleShowAll(){
   SHOW_ALL=!SHOW_ALL;
   document.getElementById('showAllBtn').textContent=SHOW_ALL?'סגירת הרשימה':'הצגת כל החברות';
-  render();
+  render(); saveView();
 }
 
 /* ההגשות של לקוח אחד — מוצגות בתוך כרטיס החברה (לימור 24/08) */
@@ -668,7 +772,7 @@ function clientSubmissions(cid){
     h+='<tr><td>'+fmtDT(p.created_at)+'</td><td><b>'+esc(p.tank_number)+'</b></td>'+
        '<td>'+esc(p.material)+'</td><td>'+st+'</td></tr>';
   });
-  h+='</table>'+(mine.length>5?'<div class="muted" style="font-size:11.5px">מוצגות 5 האחרונות — הרשימה המלאה בכרטיס ההגשות למעלה.</div>':'')+'</div>';
+  h+='</table>'+(mine.length>5?'<div class="muted" style="font-size:11.5px">מוצגות 5 האחרונות — הרשימה המלאה בלשונית "בקשות מקדימות".</div>':'')+'</div>';
   return h;
 }
 
@@ -677,7 +781,7 @@ function render(){
   var totalUsers=DATA.clients.reduce(function(n,c){ return n+c.users.length; },0);
   document.getElementById('stats').textContent=DATA.clients.length+' חברות · '+totalUsers+' משתמשים';
   if(!q && !SHOW_ALL){
-    document.getElementById('list').innerHTML='<span class="muted">מקלידים שם חברה או מייל בחיפוש — או פותחים את כל הרשימה בכפתור.</span>';
+    document.getElementById('list').innerHTML='<span class="muted">מקלידים שם חברה או מייל בחיפוש שבסרגל למעלה — או פותחים את כל הרשימה בכפתור.</span>';
     return;
   }
   var cs=DATA.clients.filter(function(c){
@@ -725,6 +829,11 @@ function render(){
        '</div><div id="apikeys-'+c.id+'"></div></div>';
   });
   document.getElementById('list').innerHTML=h;
+  /* כרטיסי API שהיו פתוחים חוזרים למקומם אחרי בנייה מחדש של הרשימה */
+  Object.keys(API_OPEN).forEach(function(cid){
+    var box=document.getElementById('apikeys-'+cid);
+    if(box&&API_HTML[cid]) box.innerHTML=API_HTML[cid];
+  });
 }
 
 function renderStaff(){
