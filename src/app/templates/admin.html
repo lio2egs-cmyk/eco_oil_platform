@@ -13,7 +13,20 @@
   header img { height:44px; }
   header .t { font-size:20px; font-weight:bold; color:var(--dark); }
   header .who { margin-inline-start:auto; color:#567; font-size:14px; }
-  .wrap { max-width:1080px; margin:22px auto; padding:0 16px; }
+  .wrap { max-width:1560px; margin:22px auto; padding:0 16px; }
+  /* סרגל קבוע + לשוניות (לימור 30/12/2026, כמו במסך ניהול הדיפו): החיפוש תמיד מול העיניים,
+     כל נושא בלשונית קבועה */
+  .topbar { position:sticky; top:0; z-index:5; background:var(--bg); padding:10px 0 10px;
+            margin-bottom:12px; border-bottom:1px solid var(--line); }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
+  .tab { background:#fff; border:1px solid var(--line); color:var(--dark); padding:7px 14px;
+         border-radius:8px; cursor:pointer; font-size:14px; font-family:inherit; }
+  .tab:hover { background:#EDF3F2; }
+  .tab.on { background:var(--green); color:#fff; border-color:var(--green); font-weight:bold; }
+  .tab .n { display:inline-block; background:#EDF3F2; color:var(--dark); border-radius:9px;
+            padding:0 7px; font-size:12px; margin-inline-start:5px; font-weight:bold; }
+  .tab .n.err { background:#C0564F; color:#fff; }
+  .tab-off { display:none !important; }
   .card { background:#fff; border-radius:10px; box-shadow:0 1px 4px rgba(0,0,0,.07);
           padding:16px 18px; margin-bottom:14px; }
   .card h3 { color:var(--dark); font-size:16px; margin-bottom:10px; }
@@ -88,9 +101,26 @@
 
 <!-- ── main ── -->
 <div class="wrap hidden" id="app">
+  <!-- הסרגל הקבוע (לימור 30/12/2026): חיפוש חברה בלי גלילה; "רענון נתונים" משאיר במקום,
+       "דף ראשי" מאפס את התצוגה. הלשונית, החיפוש והשורות הפתוחות נשמרים גם ברענון של הדפדפן. -->
+  <div class="topbar">
+    <div class="row" style="margin-bottom:0">
+      <input type="text" id="q" placeholder="🔍 חיפוש חברה או מייל" style="max-width:340px" oninput="onSearch()">
+      <button class="btn" title="מביא נתונים עדכניים מהשרת ומשאיר אותך באותה לשונית, באותה חברה ובאותו מקום" onclick="refreshData()">🔄 רענון נתונים</button>
+      <button class="btn btn-soft" title="מאפס את התצוגה: חוזר ללשונית הראשונה, מנקה את החיפוש וסוגר שורות פתוחות" onclick="goHome()">🏠 דף ראשי</button>
+      <span class="muted" id="refreshedAt"></span>
+    </div>
+    <div class="tabs" id="tabs">
+      <button class="tab" data-t="de" onclick="setTab('de',true)">📝 הצהרות יצרן<span class="n tab-off" id="tn-de"></span></button>
+      <button class="tab" data-t="co" onclick="setTab('co',true)">🏢 חברות</button>
+      <button class="tab" data-t="di" onclick="setTab('di',true)">📂 למי להציג אישורים<span class="n tab-off" id="tn-di"></span></button>
+      <button class="tab" data-t="dl" onclick="setTab('dl',true)">🔗 קישור למסד ההצהרות<span class="n tab-off" id="tn-dl"></span></button>
+    </div>
+  </div>
+
   <!-- the everyday action (search) comes FIRST; creating a company is rare and
        hides behind a button — Limor typed a search into the creation form (02/08) -->
-  <div class="card hidden" id="newCard">
+  <div class="card hidden" id="newCard" data-tab="co">
     <h3>הקמת חברה חדשה</h3>
     <div class="row"><input type="text" id="newName" placeholder="שם החברה — בדיוק כפי שמופיע בעמודת החיוב בריכוז"></div>
     <div class="row"><textarea id="newAliases" placeholder="צורות כתיב נוספות (שמות קודמים, אתרים, וריאציות) — שורה לכל צורה. אפשר להשאיר ריק."></textarea></div>
@@ -130,7 +160,7 @@
 
   <!-- הצהרות יצרן שהוגשו בפורטל (לימור 03/08): צפייה בלבד בשלב זה —
        היא בוחנת את ההגשה ומטפלת ידנית; פעולות מסך יוגדרו איתה בהמשך -->
-  <div class="card" id="declCard">
+  <div class="card" id="declCard" data-tab="de">
     <h3>הצהרות יצרן שהוגשו בפורטל <span class="pill" id="declCount">…</span></h3>
     <div id="declList" class="muted">טוען…</div>
   </div>
@@ -138,15 +168,15 @@
   <!-- לקוחות ומשתמשים (17/08, לימור): הרשימה גדלה כל הזמן, אז היא סגורה
        כברירת מחדל — קודם תיבת החיפוש, ורק אז הרשימה. הקלדה בחיפוש פותחת
        את התוצאות לבד; כפתור נפרד פותח את כל הרשימה. -->
-  <div class="card">
+  <div class="card" data-tab="co">
     <div class="row">
-      <input type="text" id="q" placeholder="חיפוש חברה או מייל — הקלידי והרשימה תיפתח" style="max-width:360px" oninput="render()">
+      <h3 style="margin:0">🏢 חברות</h3>
       <span class="muted" id="stats"></span>
       <button class="btn btn-soft" style="margin-inline-start:auto" onclick="toggleNewCard()">+ הקמת חברה חדשה</button>
     </div>
     <div class="row" style="margin-top:6px">
       <button class="btn btn-soft" id="listToggle" onclick="toggleList()">◂ הצגת כל הלקוחות</button>
-      <span class="muted" id="listHint">הרשימה סגורה — הקלידי בחיפוש כדי למצוא חברה, או פתחי את כולן</span>
+      <span class="muted" id="listHint">הרשימה סגורה — הקלידי בחיפוש שבסרגל למעלה כדי למצוא חברה, או פתחי את כולן</span>
     </div>
     <div id="list" class="hidden">טוען…</div>
   </div>
@@ -157,11 +187,10 @@
        17/08: הועבר לתחתית הדף ונסגר כברירת מחדל (לימור — חסם את הדרך
        לרשימת הלקוחות). הנתונים עדיין נטענים תמיד: המונה בכותרת נצבע
        באדום כשיש סתירה של ממש, כדי שטעות לא תישאר שקטה גם כשסגור. -->
-  <div class="card" id="discCard">
-    <h3 class="collapsible collapsed" id="discHead" onclick="toggleDisc()">
-      <span class="chev" id="discChev">◂</span> למי להציג אישורים שהתיקייה שלהם לא תואמת לשם בריכוז
+  <div class="card" id="discCard" data-tab="di">
+    <h3>📂 למי להציג אישורים שהתיקייה שלהם לא תואמת לשם בריכוז
       <span class="pill" id="discCount">…</span></h3>
-    <div id="discBody" class="hidden">
+    <div id="discBody">
       <p class="muted" style="margin-bottom:8px">כאן מופיעים אישורים ששם התיקייה שלהם אצלך במחשב שונה מהשם שרשום עליהם בריכוז (עמודת החיוב). את קובעת למי להציג אותם בפורטל. בכל שורה מופיעים תאריכי הפריקות ושמות הקבצים, וליד כל כפתור כתוב מה יקרה כשתלחצי עליו.</p>
       <div id="discList" class="muted">טוען…</div>
     </div>
@@ -170,11 +199,10 @@
        אישורים לבד לפי תוקף ההצהרה בגיליון ח.פ.-היתר-תוקף. שם בריכוז שאינו
        זהה לשם במסד מחכה כאן לקישור חד-פעמי (או לסימון "צבא", חוק 74ד).
        עד הקישור — האישורים מתפרסמים. המונה אדום כשיש שמות שמחכים. -->
-  <div class="card" id="dlCard">
-    <h3 class="collapsible collapsed" id="dlHead" onclick="toggleDl()">
-      <span class="chev" id="dlChev">◂</span> קישור שמות לקוח למסד ההצהרות
+  <div class="card" id="dlCard" data-tab="dl">
+    <h3>🔗 קישור שמות לקוח למסד ההצהרות
       <span class="pill" id="dlCount">…</span></h3>
-    <div id="dlBody" class="hidden">
+    <div id="dlBody">
       <p class="muted" style="margin-bottom:8px">הכלל: שורת חומ"ס מ-2026 נחסמת לבד כשביום הפריקה לא הייתה הצהרה בתוקף לזרם (החודש שרשום במסד חסום מה-1 בו), ומשתחררת לבד כשההצהרה מתחדשת. שם שלא מקושר למסד — מתפרסם עד שתקשרי אותו.</p>
       <datalist id="dlMasad"></datalist>
       <div id="dlPending" class="muted">טוען…</div>
@@ -250,30 +278,80 @@ async function boot(){
   document.getElementById('login').classList.add('hidden');
   document.getElementById('app').classList.remove('hidden');
   document.getElementById('who').textContent='מחוברת כמנהלת';
+  var v=restoreView();
+  await reload();
+  if(v&&v.y) window.scrollTo(0,v.y);
+  window.addEventListener('scroll',function(){
+    clearTimeout(window._svh); window._svh=setTimeout(saveView,250); });
+}
+
+/* ── לשוניות + זיכרון תצוגה (לימור 30/12/2026, כמו במסך ניהול הדיפו) ──
+   התצוגה (לשונית, חיפוש, רשימה פתוחה, קבוצות ושורות הצהרה פתוחות, מקום הגלילה) נשמרת
+   בלשונית הדפדפן, כך שגם F5 מחזיר לאותו מקום. "דף ראשי" מאפס אותה. */
+var VIEW_KEY='oil_admin_view', TAB='de', DECL_OPEN={};
+function saveView(){
+  var grp={}; DECL_GROUPS.forEach(function(g){ grp[g.key]=g.open; });
+  try{ sessionStorage.setItem(VIEW_KEY,JSON.stringify({tab:TAB,q:document.getElementById('q').value,
+    all:LIST_OPEN,grp:grp,decl:DECL_OPEN,y:window.scrollY})); }catch(_){ }
+}
+function restoreView(){
+  var v=null; try{ v=JSON.parse(sessionStorage.getItem(VIEW_KEY)||'null'); }catch(_){ }
+  if(v){
+    document.getElementById('q').value=v.q||'';
+    LIST_OPEN=!!v.all; DECL_OPEN=v.decl||{};
+    DECL_GROUPS.forEach(function(g){ if(v.grp&&v.grp[g.key]!=null) g.open=!!v.grp[g.key]; });
+  }
+  setTab((v&&v.tab)||'de');
+  return v;
+}
+function setTab(t,toTop){
+  if(!document.querySelector('.tab[data-t="'+t+'"]')) t='de';
+  TAB=t;
+  document.querySelectorAll('.tab').forEach(function(b){ b.classList.toggle('on',b.getAttribute('data-t')===t); });
+  document.querySelectorAll('[data-tab]').forEach(function(c){ c.classList.toggle('tab-off',c.getAttribute('data-tab')!==t); });
+  if(toTop) window.scrollTo(0,0);
+  saveView();
+}
+/* המספר שעל הלשונית = כמה מחכים לטיפול שלך; אדום = דורש עין (סתירה / שם לא מקושר) */
+function tabCount(t,n,err){
+  var el=document.getElementById('tn-'+t); if(!el) return;
+  el.textContent=n||''; el.classList.toggle('tab-off',!n); el.classList.toggle('err',!!err);
+  el.title='מחכים לטיפול שלך';
+}
+function onSearch(){
+  if(TAB!=='co') setTab('co',true);
+  render(); saveView();
+}
+async function refreshData(){
+  COUNTS={};      /* מוני המסמכים בכרטיסי החברות נמשכים מחדש */
+  var ok=await reload();
+  if(ok===false){ toast('הרענון נכשל — בדקי את החיבור ונסי שוב'); return; }
+  toast('הנתונים עודכנו ✓');
+}
+async function goHome(){
+  document.getElementById('q').value='';
+  LIST_OPEN=false; DECL_OPEN={};
+  DECL_GROUPS.forEach(function(g){ g.open=(g.key==='todo'||g.key==='wait'); });
+  document.getElementById('newCard').classList.add('hidden');
+  setTab('de',true);
   await reload();
 }
 
 async function reload(){
   var rc=await api('/clients'); var ru=await api('/auth/portal-users');
-  if(!rc||!ru||!rc.ok||!ru.ok){ document.getElementById('list').textContent='שגיאה בטעינה'; return; }
+  if(!rc||!ru||!rc.ok||!ru.ok){ document.getElementById('list').textContent='שגיאה בטעינה'; return false; }
   CLIENTS=(await rc.json()).clients.filter(function(c){ return c.division==='eco_oil'; });
   USERS=(await ru.json()).users;
   render();
-  loadDeclarations();
-  loadDiscrepancies();
-  loadDeclLinks();
+  await Promise.all([loadDeclarations(),loadDiscrepancies(),loadDeclLinks()]);
+  var d=new Date();
+  document.getElementById('refreshedAt').textContent='עודכן '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
+  return true;
 }
 
 /* ── סתירות תיוק מול חיוב (לימור 06/08) ── */
 /* פתיחה/סגירה של הבלוק (17/08) — סגור כברירת מחדל; הנתונים נטענים תמיד
    כדי שהמונה בכותרת יהיה אמיתי גם בלי לפתוח. */
-function toggleDisc(){
-  var head=document.getElementById('discHead'), body=document.getElementById('discBody');
-  var open=head.classList.contains('collapsed');
-  head.classList.toggle('collapsed',!open);
-  body.classList.toggle('hidden',!open);
-  document.getElementById('discChev').textContent=open?'▾':'◂';
-}
 async function loadDiscrepancies(){
   var box=document.getElementById('discList'), cnt=document.getElementById('discCount');
   var r=await api('/eco-oil/admin/filing-discrepancies');
@@ -288,6 +366,7 @@ async function loadDiscrepancies(){
   /* אדום = יש אישורים שהשם עליהם והתיקייה שלהם הם של שתי חברות שונות —
      טעות כזו מציגה אישור ללקוח הלא נכון, ולכן נראית גם כשהבלוק סגור (17/08). */
   cnt.classList.toggle('pill-alert', conflicts>0);
+  tabCount('di',waiting,conflicts>0);
   if(!gs.length){ box.innerHTML='<span class="ok">הכול מותאם — אין אישורים שהתיקייה שלהם לא תואמת לשם שבריכוז.</span>'; return; }
   DISC_GROUPS=gs;
   var open=gs.filter(function(g){ return !g.ruling; });
@@ -452,11 +531,12 @@ function discNewCard(i){
   var q=document.getElementById('discQ-'+i).value.trim();
   var seg=(g.filed_owner||'').split(' / ').filter(function(s){return s.trim();}).pop()||'';
   var c=document.getElementById('newCard');
+  setTab('co');
   if(c.classList.contains('hidden')) toggleNewCard();
   document.getElementById('newName').value=q||(g.billed_client?'':g.billed_to)||seg;
   if(g.kind==='unrecognized_folder') document.getElementById('newAliases').value=seg;
   c.scrollIntoView({behavior:'smooth',block:'start'});
-  toast('טופס ההקמה נפתח ממולא — צרי את החברה, ואז חזרי לכאן ובחרי אותה כלקוח');
+  toast('טופס ההקמה נפתח ממולא — צרי את החברה, ואז חזרי ללשונית "למי להציג אישורים" ובחרי אותה כלקוח');
 }
 async function discAnswer(i,v){
   var g=DISC_GROUPS[i];
@@ -491,13 +571,6 @@ async function discUndo(i){
 
 /* ── קישור שמות לקוח למסד ההצהרות (לימור 11/11/2026) ── */
 var DL_PENDING=[], DL_LINKED=[];
-function toggleDl(){
-  var head=document.getElementById('dlHead'), body=document.getElementById('dlBody');
-  var open=head.classList.contains('collapsed');
-  head.classList.toggle('collapsed',!open);
-  body.classList.toggle('hidden',!open);
-  document.getElementById('dlChev').textContent=open?'▾':'◂';
-}
 var DL_WHY={expired:'ההצהרה לזרם פגה לפני הפריקה',no_decl:'אין במסד הצהרה לזרם הזה'};
 async function loadDeclLinks(){
   var pb=document.getElementById('dlPending'), cnt=document.getElementById('dlCount');
@@ -509,6 +582,7 @@ async function loadDeclLinks(){
   var nb=(d.blocked||[]).reduce(function(a,b){ return a+b.count; },0);
   cnt.textContent=(DL_PENDING.length?DL_PENDING.length+' שמות מחכים לקישור':'כל השמות מקושרים')+(nb?' · '+nb+' שורות חסומות אוטומטית':'');
   cnt.classList.toggle('pill-alert', DL_PENDING.length>0);
+  tabCount('dl',DL_PENDING.length,DL_PENDING.length>0);
   var h='';
   if(DL_PENDING.length){
     h+='<table><tr><th>השם בריכוז</th><th>זרמים</th><th>שורות מ-2026</th><th>פריקה אחרונה</th><th>השורה שלו במסד</th></tr>';
@@ -715,6 +789,9 @@ function toggleDeclGroup(key){
   });
   var ch=document.getElementById('gch-'+key);
   if(ch) ch.textContent=g.open?'▾':'◂';
+  if(!g.open) document.querySelectorAll('#declList tr.det.'+g.cls).forEach(function(tr){
+    delete DECL_OPEN[tr.getAttribute('data-did')]; });
+  saveView();
 }
 
 async function loadDeclarations(){
@@ -737,6 +814,7 @@ async function loadDeclarations(){
   buckets[2].reverse(); buckets[3].reverse();   /* בהוסדר/ארכיון — החדש ראשון */
 
   var live=buckets[0].length+buckets[1].length+buckets[2].length;
+  tabCount('de',buckets[0].length,false);
   cnt.textContent=live+' הצהרות'+
     (buckets[0].length?' · '+buckets[0].length+' דורשות טיפול שלך':'')+
     (buckets[1].length?' · '+buckets[1].length+' אצל הלקוח':'')+
@@ -778,9 +856,15 @@ function declRow(d,i,g){
        ((d.status==='submitted'||d.status==='released'||d.status==='needs_fix')?'<button class="btn btn-danger" title="כלי צדדי — כפילות / הגשת ניסיון / ביטול; נשארת בתיעוד, לא מוצגת ללקוח" onclick="rejectDecl('+d.id+',\''+jsq(d.producer_name)+'\')">✖ פסלי</button>':'')+
        (d.status==='rejected'?'<button class="btn btn-soft" onclick="unrejectDecl('+d.id+',\''+jsq(d.producer_name)+'\')">החזירי</button>':'')+
        '</td></tr>'+
-       '<tr id="decl-'+i+'" class="'+g.cls+' det hidden"><td colspan="9" style="background:#F8FBFA">'+declDetails(d)+'</td></tr>';
+       '<tr id="decl-'+i+'" data-did="'+d.id+'" class="'+g.cls+' det'+((g.open&&DECL_OPEN[d.id])?'':' hidden')+'"><td colspan="9" style="background:#F8FBFA">'+declDetails(d)+'</td></tr>';
 }
-function toggleDecl(i){ document.getElementById('decl-'+i).classList.toggle('hidden'); }
+/* "פרטים מלאים" שנפתחו נשארים פתוחים אחרי רענון — לפי מספר ההצהרה, לא לפי מיקום בשורה */
+function toggleDecl(i){
+  var tr=document.getElementById('decl-'+i);
+  var hid=tr.classList.toggle('hidden'), id=tr.getAttribute('data-did');
+  if(hid) delete DECL_OPEN[id]; else DECL_OPEN[id]=1;
+  saveView();
+}
 /* עריכת משרד (לימור 13/08) — שדות טקסט חופשי בלבד, רק לפני חתימת הלקוח;
    שדות-בחירה מהרשימות נשארים דרך "החזירי לתיקון". כל שינוי נרשם בהערות. */
 var EDIT_FIELDS=[
@@ -914,7 +998,7 @@ function fmtDate(iso){
    הרשימה נפתחת בשני מצבים: כפתור "הצגת כל הלקוחות", או הקלדה בחיפוש —
    שאז מוצגות רק ההתאמות. מחיקת החיפוש מחזירה למצב סגור. */
 var LIST_OPEN=false;
-function toggleList(){ LIST_OPEN=!LIST_OPEN; render(); }
+function toggleList(){ LIST_OPEN=!LIST_OPEN; render(); saveView(); }
 
 function render(){
   var q=(document.getElementById('q').value||'').trim();
@@ -1009,7 +1093,7 @@ function render(){
     LIST_OPEN?'▾ סגירת הרשימה':'◂ הצגת כל הלקוחות';
   document.getElementById('listHint').textContent=
     q?('מוצגות ההתאמות ל"'+q+'" — מחקי את החיפוש כדי לסגור')
-     :(LIST_OPEN?'':'הרשימה סגורה — הקלידי בחיפוש כדי למצוא חברה, או פתחי את כולן');
+     :(LIST_OPEN?'':'הרשימה סגורה — הקלידי בחיפוש שבסרגל למעלה כדי למצוא חברה, או פתחי את כולן');
   if(!visible){ listEl.innerHTML=''; return; }   /* סגור = לא בונים ולא מושכים מונים */
   listEl.innerHTML=h||'<div class="muted">לא נמצאו חברות</div>';
   CLIENTS.forEach(function(c){ lazyCount(c.id); });
@@ -1161,8 +1245,7 @@ async function createClient(){
   document.getElementById('newCard').classList.add('hidden');
   await reload();
   /* פתיחת הכרטיס: החיפוש מסונן לשם החדש, כך שהכרטיס לבדו מוצג מולה */
-  document.getElementById('q').value=name; render();
-  document.getElementById('q').scrollIntoView({behavior:'smooth',block:'start'});
+  document.getElementById('q').value=name; setTab('co',true); render(); saveView();
   var msg='החברה נוצרה ✓';
   if(added) msg+=' · נוספו '+added+' נציגים';
   if(invited) msg+=' · נשלחו '+invited+' הזמנות';
