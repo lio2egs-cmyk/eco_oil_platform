@@ -506,14 +506,23 @@ def bridge_movements_status():
         last_push_note=st.value if st else None,
         waiting=list(waiting.values()), last_mails=last_mails,
         api_keys=keys, api_refused_24h=refused, api_anon_refused_24h=anon,
-        api_write_rejected_24h=write_rejected)
+        api_write_rejected_24h=write_rejected,
+        # מה הענן מוסר על הכתובת של הפונה — לאימות _client_ip אחרי פריסה (30/12/2026)
+        caller={"used": _client_ip(), "real": request.headers.get("X-Real-IP"),
+                "xff": request.headers.get("X-Forwarded-For"), "peer": request.remote_addr})
 
 
 # ------------------------------------------------------------------ API
 def _client_ip():
-    """הכתובת האמיתית: הרשומה הימנית ב-X-Forwarded-For היא זו שהשרת המתווך
-    של Railway הוסיף (את השמאליות הלקוח יכול לזייף). ⚠ לאמת בפריסה הראשונה
-    מול פנייה מכתובת ידועה."""
+    """הכתובת האמיתית של הפונה. Railway מוסר אותה ב-X-Real-IP (התיעוד שלהם:
+    specs-and-limits). הרשומה הימנית ב-X-Forwarded-For היא שרת הביניים של
+    Railway עצמו (152.233.x) ולא הלקוח — בגללה המחשב של טנקו נחסם
+    ב-08/12 וב-30/12/2026 אף שפנה מהכתובת המאושרת."""
+    real = request.headers.get("X-Real-IP", "").strip()
+    try:
+        return str(ipaddress.ip_address(real))
+    except ValueError:
+        pass
     xff = request.headers.get("X-Forwarded-For", "")
     if xff:
         return xff.split(",")[-1].strip()
