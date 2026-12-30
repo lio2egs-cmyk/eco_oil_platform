@@ -20,6 +20,10 @@
   #paList td:nth-child(3), #paList td:nth-child(8) { white-space:nowrap; overflow-wrap:normal; }
   #paList td:first-child, #paList td:last-child { overflow-wrap:normal; }
   #paList td:last-child { min-width:120px; }
+  /* במסך רחב "מוביל" ו"מצב" בשורה אחת (לימור 30/12/2026); במסך צר הם נשברים כדי שהטבלה תיכנס */
+  @media (min-width:1500px) {
+    #paList .pst, #paList td:nth-child(6) { white-space:nowrap; overflow-wrap:normal; }
+  }
   .card { background:#fff; border-radius:10px; box-shadow:0 1px 4px rgba(0,0,0,.07);
           padding:16px 18px; margin-bottom:14px; }
   .card h3 { color:var(--dark); font-size:16px; margin-bottom:10px; }
@@ -726,16 +730,21 @@ function renderPrearrivals(d){
     return;
   }
   var h='<table><tr><th>מתי הוגש</th><th>חברה</th><th>מכל</th><th>חומר אחרון</th><th>או"ם / Class</th><th>מוביל</th><th>מטרה</th><th>הגעה משוערת</th><th>שירותים</th><th>גורם מחוייב (לפי הלקוח)</th><th>MSDS</th><th>מצב</th></tr>';
+  /* פריט בשורה: "שירותים" ו"גורם מחוייב" מגיעים כטקסט אחד ארוך עם " · " — שורה לכל פריט,
+     כדי שהעמודות האלה לא יתפסו את הרוחב של "מוביל" ו"מצב" (לימור 30/12/2026) */
+  function lines(s){ return s?esc(s).split(' · ').join('<br>'):'—'; }
   rows.forEach(function(p){
     var st=esc(p.status_heb);
-    if(p.status==='posted') st='<span style="color:#2E7D32">✓ '+st+'</span>';
-    else if(p.status==='error') st='<span style="color:#C0564F">⚠ '+st+(p.bridge_note?' — '+esc(p.bridge_note):'')+'</span>';
-    else if(p.status==='cancelled') st='<span style="color:#8A6D3B">✖ '+st+(p.bridge_note?' — '+esc(p.bridge_note):'')+'</span>';
+    var note=p.bridge_note?'<div style="font-size:12px">'+esc(p.bridge_note)+'</div>':'';
+    if(p.status==='posted') st='<span class="pst" style="color:#2E7D32">✓ '+st+'</span>';
+    else if(p.status==='error') st='<span style="color:#C0564F"><span class="pst">⚠ '+st+'</span>'+note+'</span>';
+    else if(p.status==='cancelled') st='<span style="color:#8A6D3B"><span class="pst">✖ '+st+'</span>'+note+'</span>';
+    else st='<span class="pst">'+st+'</span>';
     h+='<tr><td>'+fmtDT(p.created_at)+'</td><td><b>'+esc(p.client_name)+'</b>'+
        (p.submitted_by?'<div class="muted" style="font-size:11.5px">'+esc(p.submitted_by)+'</div>':'')+'</td>'+
        '<td><b>'+esc(p.tank_number)+'</b></td><td>'+esc(p.material)+'</td><td>'+esc(p.un_class)+'</td>'+
        '<td>'+esc(p.carrier||'—')+'</td><td>'+esc(p.purpose)+'</td><td>'+esc(p.expected_date||'—')+'</td>'+
-       '<td>'+esc(p.services||'—')+'</td><td>'+esc(p.payers||'—')+'</td><td>'+(p.has_msds?'📎 צורף':'—')+'</td><td>'+st+'</td></tr>';
+       '<td>'+lines(p.services)+'</td><td>'+lines(p.payers)+'</td><td>'+(p.has_msds?'📎 צורף':'—')+'</td><td>'+st+'</td></tr>';
   });
   h+='</table>';
   document.getElementById('paList').innerHTML=h;
